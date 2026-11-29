@@ -472,16 +472,25 @@ is checked by `verifiedAccessRequest()` in `workers/admin/src/access-jwt.ts`:
 
 - The token must be an RS256 token signed by the account's Access team (keys
   from `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`, cached and
-  refreshed when Access rotates them). Its audience must be the console's Access
-  application, its issuer the team, and it must be within its validity window.
+  refreshed when Access rotates them — at most one certs fetch per minute, so
+  made-up key ids can't turn each request into an outbound fetch). Its audience
+  must be the console's Access application, its issuer the team, and it must be
+  within its validity window.
 - The token's email must match the identity header.
 
 The team domain and the application's audience tag are read from settings
-(`ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`). The hosted installer records them on fresh
-installs and when it is opened directly for an update; console-started updates
-use narrower permissions without Access. Until they are recorded (older
-installations), the identity header alone is accepted, as before. A request that
-fails the check gets `401 unauthorized`.
+(`ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`), shown read-only under Settings >
+Deployment details. The hosted installer records them on fresh installs and
+when it is opened directly for an update; console-started updates use narrower
+permissions without Access.
+
+Recorded values are enforced only once they have proven themselves: until a
+request carries a token that verifies against them, the identity header alone
+is accepted, exactly as on installations where they were never recorded. The
+first verifying token records `ACCESS_JWT_ACTIVE` (`teamDomain:aud`) in
+settings and enforcement applies from then on — so a mistaken team domain or
+audience can never lock the console out. A request that fails the check gets
+`401 unauthorized`.
 
 `/api/me` reflects the Access identity back to the SPA so the header can
 display the signed-in user's name.

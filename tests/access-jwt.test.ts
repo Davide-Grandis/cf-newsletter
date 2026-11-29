@@ -30,7 +30,21 @@ async function token(claims: Record<string, unknown>, opts: { kid?: string; key?
 }
 
 function db(settings: Record<string, string>) {
-  return { prepare: () => ({ all: async () => ({ results: Object.entries(settings).map(([key, value]) => ({ key, value })) }) }) } as unknown as D1Database;
+  const rows = new Map(Object.entries(settings));
+  const api = {
+    rows,
+    prepare: () => {
+      const stmt = {
+        args: [] as unknown[],
+        bind(...args: unknown[]) { stmt.args = args; return stmt; },
+        async all() { return { results: [...rows].map(([key, value]) => ({ key, value })) }; },
+        async first() { const v = rows.get(String(stmt.args[0])); return v === undefined ? null : { value: v }; },
+        async run() { rows.set(String(stmt.args[0]), String(stmt.args[1])); return {}; },
+      };
+      return stmt;
+    },
+  };
+  return api as unknown as D1Database & { rows: Map<string, string> };
 }
 const request = (headers: Record<string, string>) => new Request('https://console.example.com/api/me', { headers });
 
@@ -59,17 +73,48 @@ test('signing keys are cached, and refreshed when Access rotates them', async ()
   assert.equal(certFetches, 1);
   const rotated = { ...(await crypto.subtle.exportKey('jwk', other.publicKey)), kid: 'k2', alg: 'RS256' };
   published = [jwk, rotated];
-  assert.ok(await verifyAccessJwt(await token({}, { kid: 'k2', key: other.privateKey }), config, fetcher));
+  // Rotation-driven refetches are throttled, so the clock must advance past
+  // the minimum fetch interval for the new key to be picked up.
+  const later = Date.now() / 1000 + 120;
+  assert.ok(await verifyAccessJwt(await token({}, { kid: 'k2', key: other.privateKey }), config, fetcher, later));
   assert.equal(certFetches, 2);
 });
 
-test('with Access recorded, the console needs a valid token whose email matches the identity header', async () => {
-  const configured = db({ ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: aud });
+test('a stream of unknown key ids causes at most one certs fetch per interval', async () => {
+  await verifyAccessJwt(await token({}), config, fetcher);
+  const unknown = await token({}, { kid: 'missing' });
+  assert.equal(await verifyAccessJwt(unknown, config, fetcher), null);
+  assert.equal(await verifyAccessJwt(unknown, config, fetcher), null);
+  assert.equal(certFetches, 1, 'unknown kids are served from cache within the interval, not refetches');
+  assert.equal(await verifyAccessJwt(unknown, config, fetcher, Date.now() / 1000 + 120), null);
+  assert.equal(certFetches, 2, 'the throttle releases after the interval');
+});
+
+test('with Access activated, the console needs a valid token whose email matches the identity header', async () => {
+  const configured = db({ ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: aud, ACCESS_JWT_ACTIVE: `${teamDomain}:${aud}` });
   const good = await token({});
   assert.equal(await verifiedAccessRequest(request({ 'cf-access-authenticated-user-email': 'Jane@example.com', 'cf-access-jwt-assertion': good }), configured, fetcher), true);
   assert.equal(await verifiedAccessRequest(request({ 'cf-access-authenticated-user-email': 'jane@example.com' }), configured, fetcher), false, 'header without a token');
   assert.equal(await verifiedAccessRequest(request({ 'cf-access-authenticated-user-email': 'admin@example.com', 'cf-access-jwt-assertion': good }), configured, fetcher), false, 'header for someone else');
   assert.equal(await verifiedAccessRequest(request({ 'cf-access-jwt-assertion': good }), configured, fetcher), false, 'no identity header');
+});
+
+test('a recorded-but-unproven config accepts the header until a token activates it', async () => {
+  const configured = db({ ACCESS_TEAM_DOMAIN: teamDomain, ACCESS_AUD: aud });
+  const email = { 'cf-access-authenticated-user-email': 'jane@example.com' };
+  // No token, or a token that doesn't verify, leaves the header-only
+  // behaviour in place — a wrong recorded value can never lock anyone out.
+  assert.equal(await verifiedAccessRequest(request(email), configured, fetcher), true);
+  assert.equal(await verifiedAccessRequest(request({ ...email, 'cf-access-jwt-assertion': 'a.b.c' }), configured, fetcher), true, 'unverifiable token does not activate');
+  assert.equal(configured.rows.has('ACCESS_JWT_ACTIVE'), false);
+  // A verifying token proves the config: it activates even when that request
+  // itself is denied (header for a different user).
+  const good = await token({});
+  assert.equal(await verifiedAccessRequest(request({ 'cf-access-authenticated-user-email': 'admin@example.com', 'cf-access-jwt-assertion': good }), configured, fetcher), false);
+  assert.equal(configured.rows.get('ACCESS_JWT_ACTIVE'), `${teamDomain}:${aud}`);
+  // From then on the console enforces strictly.
+  assert.equal(await verifiedAccessRequest(request(email), configured, fetcher), false, 'activated config rejects header-only');
+  assert.equal(await verifiedAccessRequest(request({ ...email, 'cf-access-jwt-assertion': good }), configured, fetcher), true);
 });
 
 test('without Access recorded (older installations), the identity header alone is accepted as before', async () => {

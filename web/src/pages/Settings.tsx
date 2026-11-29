@@ -72,6 +72,8 @@ const TABS: Tab[] = [
       { key: 'ACCESS_ACCOUNT_ID', label: 'Cloudflare account', help: 'Account this console is deployed to.', readOnly: true, hideKey: true, hideSource: true, displayFrom: 'account-name' },
       { key: 'BASE_DOMAIN', label: 'Sending domain', help: 'Domain used for sending and receiving emails.', readOnly: true, hideKey: true, hideSource: true },
       { key: 'ACCESS_LIST_ID', label: 'Zero Trust Emails list', help: 'List referenced by the Access policy; console users are synced to it. Change it only if the list was recreated.', hideKey: true, hideSource: true, optionsFrom: 'access-lists' },
+      { key: 'ACCESS_TEAM_DOMAIN', label: 'Access team domain', help: 'Zero Trust team that signs the token verified on console API requests. Recorded by the installer — empty means token verification is inactive and the Access identity header alone is trusted.', readOnly: true, hideKey: true, hideSource: true },
+      { key: 'ACCESS_AUD', label: 'Access application audience', help: 'Audience tag the console API token must be issued for. Recorded by the installer together with the team domain.', readOnly: true, hideKey: true, hideSource: true },
     ],
   },
     ],

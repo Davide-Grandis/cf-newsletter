@@ -28,6 +28,12 @@ export const SETTING_KEYS = [
   // setting. ACCESS_ACCOUNT_ID is required because lists are account-scoped.
   'ACCESS_ACCOUNT_ID',
   'ACCESS_LIST_ID',
+  // The Zero Trust team domain and console Access application audience the
+  // admin worker verifies Cf-Access-Jwt-Assertion tokens against
+  // (workers/admin/src/access-jwt.ts). Recorded by the installer; empty means
+  // token verification is inactive and the identity header alone is accepted.
+  'ACCESS_TEAM_DOMAIN',
+  'ACCESS_AUD',
   // Global toggle relaxing admin (non-super) permissions. Default OFF.
   // (Managing admins is no longer a global setting — it is governed per-admin
   // by the read-only/edit capability.)
@@ -105,6 +111,8 @@ export const SETTINGS_DEFAULTS: Record<SettingKey, string> = {
   // page (Deployment details tab) in case the Zero Trust list is recreated.
   ACCESS_ACCOUNT_ID: '',
   ACCESS_LIST_ID: '',
+  ACCESS_TEAM_DOMAIN: '',
+  ACCESS_AUD: '',
   ALLOW_ADMIN_NEWSLETTER_CRUD: 'false',
   BRANDING_TEXT_COLOR: '',
   TRACKING_BASE_URL: 'https://track.yourdomain.com',
@@ -152,6 +160,8 @@ export const INSTALLER_LOCKED_SETTINGS: ReadonlySet<string> = new Set<SettingKey
   'BASE_DOMAIN',
   'EMAIL_ROUTING_ZONE_ID',
   'ACCESS_ACCOUNT_ID',
+  'ACCESS_TEAM_DOMAIN',
+  'ACCESS_AUD',
   'DATA_LOCALITY',
   'TRACKING_BASE_URL',
 ]);
