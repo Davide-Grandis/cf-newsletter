@@ -275,7 +275,7 @@ export default function Subscribers({
               <Th label="Verified" title="Whether the email address has been confirmed. Defaults to False for new subscribers." sortKey="verified" sort={sort} onSort={toggleSort} className="w-[86px]" />
               <Th label="Tracking" title="Whether the subscriber consented to open/click tracking. Tracking applies only when it is also enabled in Settings and on this newsletter's Tracking tab." sortKey="tracking_consent" sort={sort} onSort={toggleSort} className="w-[88px]" />
               <Th label="Bounces" title="Number of times mail to this address has bounced." sortKey="bounce_count" sort={sort} onSort={toggleSort} align="right" className="w-[82px]" />
-              <Th label="Date subscribed" title="When the subscriber was added to the list." sortKey="subscribed_at" sort={sort} onSort={toggleSort} className="w-[136px]" />
+              <Th label="Subscribed" title="When the subscriber was added to the list." sortKey="subscribed_at" sort={sort} onSort={toggleSort} className="w-[136px]" />
               <th className="p-2 w-[72px]" />
             </tr>
           </thead>
