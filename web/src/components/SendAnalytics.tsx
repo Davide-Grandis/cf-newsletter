@@ -11,7 +11,7 @@ const RANGES = [
   { hours: 720, label: 'Last 30 days' },
 ];
 
-const COLORS = { total: '#94a3b8', delivered: '#16a34a', bounced: '#f97316' };
+const COLORS = { total: '#94a3b8', delivered: '#15803d', bounced: '#b91c1c' };
 
 type Hourly = { hour: string; delivered: number; bounced: number };
 type Point = { label: string; full: string; total: number; delivered: number; bounced: number };
@@ -79,8 +79,8 @@ export default function SendAnalytics() {
 
       <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
         <Legend color={COLORS.total} label="Total sent" value={fmt(totals.total)} />
-        <Legend color={COLORS.delivered} label="Delivered" value={fmt(totals.delivered)} />
-        <Legend color={COLORS.bounced} label="Bounced" value={fmt(totals.bounced)} />
+        <Legend color={COLORS.delivered} label="Delivered" value={fmt(totals.delivered)} percent={pct(totals.delivered)} />
+        <Legend color={COLORS.bounced} label="Bounced" value={fmt(totals.bounced)} percent={pct(totals.bounced)} />
       </div>
 
       <div className="flex h-6 mt-3 rounded overflow-hidden bg-slate-100 dark:bg-slate-800">
@@ -111,12 +111,13 @@ export default function SendAnalytics() {
   );
 }
 
-function Legend({ color, label, value }: { color: string; label: string; value: string }) {
+function Legend({ color, label, value, percent }: { color: string; label: string; value: string; percent?: number }) {
   return (
     <span className="inline-flex items-center gap-1.5">
       <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: color }} />
       {label}
       <span className="font-medium text-slate-900 dark:text-slate-100">{value}</span>
+      {percent !== undefined && <span>({percent.toFixed(1)}%)</span>}
     </span>
   );
 }
