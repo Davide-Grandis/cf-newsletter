@@ -96,10 +96,7 @@ export default function SendAnalytics() {
             <YAxis allowDecimals={false} tick={{ fontSize: 12 }} width={40} tickFormatter={(v: number) => (v >= 1000 ? `${v / 1000}k` : String(v))} />
             <ChartTooltip
               cursor={{ fill: '#94a3b8', fillOpacity: 0.15 }}
-              labelFormatter={(_, payload) => payload?.[0]?.payload?.full ?? ''}
-              contentStyle={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 6, padding: '4px 8px', fontSize: 11, lineHeight: 1.3 }}
-              labelStyle={{ color: '#cbd5e1', fontSize: 11, marginBottom: 2 }}
-              itemStyle={{ fontSize: 11, padding: 0 }}
+              content={<ChartTip />}
               wrapperStyle={{ outline: 'none' }}
             />
             <Bar dataKey="delivered" name="Delivered" stackId="sent" fill={COLORS.delivered} />
@@ -119,5 +116,21 @@ function Legend({ color, label, value, percent }: { color: string; label: string
       <span className="font-medium text-slate-900 dark:text-slate-100">{value}</span>
       {percent !== undefined && <span>({percent.toFixed(1)}%)</span>}
     </span>
+  );
+}
+
+function ChartTip({ active, payload }: { active?: boolean; payload?: Array<{ payload: Point }> }) {
+  const p = payload?.[0]?.payload;
+  if (!active || !p) return null;
+  const row = (label: string, value: number, color: string) => (
+    <div style={{ color }}>{label} : {value.toLocaleString()}</div>
+  );
+  return (
+    <div style={{ background: '#0f172a', border: '1px solid #334155', borderRadius: 6, padding: '4px 8px', fontSize: 11, lineHeight: 1.3 }}>
+      <div style={{ color: '#cbd5e1', marginBottom: 2 }}>{p.full}</div>
+      {row('Total sent', p.total, COLORS.total)}
+      {row('Delivered', p.delivered, COLORS.delivered)}
+      {row('Bounced', p.bounced, COLORS.bounced)}
+    </div>
   );
 }
