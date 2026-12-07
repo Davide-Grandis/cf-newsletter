@@ -51,7 +51,7 @@ export default function NewsletterDetail() {
   const patch = useMutation({
     mutationFn: (
       body: Partial<
-        Pick<Newsletter, 'name' | 'inbound_address' | 'from_address' | 'reply_to_address' | 'footer_html' | 'footer_text' | 'slug'>
+        Pick<Newsletter, 'name' | 'inbound_address' | 'from_address' | 'from_name' | 'reply_to_address' | 'footer_html' | 'footer_text' | 'slug'>
       > & Partial<MailMergeUpdate> & { enabled?: boolean; allow_public_signup?: boolean; reply_to_author?: boolean; tracking_enabled?: boolean; footer_incoming?: boolean },
     ) => api<{ routing_warning?: string }>(`/api/newsletters/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: async (res) => {
@@ -66,6 +66,7 @@ export default function NewsletterDetail() {
     name?: string;
     inbound_address?: string;
     from_address?: string | null;
+    from_name?: string | null;
     reply_to_address?: string | null;
     reply_to_author?: boolean;
   }) =>
@@ -268,6 +269,7 @@ function Settings({
     name?: string;
     inbound_address?: string;
     from_address?: string | null;
+    from_name?: string | null;
     reply_to_address?: string | null;
     reply_to_author?: boolean;
   }) => Promise<unknown>;
@@ -276,11 +278,13 @@ function Settings({
   const [name, setName] = useState(n.name);
   const [inbound, setInbound] = useState(localPart(n.inbound_address));
   const [sender, setSender] = useState(localPart(n.from_address ?? ''));
+  const [senderName, setSenderName] = useState(n.from_name ?? '');
   const [replyToAddress, setReplyToAddress] = useState(n.reply_to_address ?? '');
   const [replyToAuthor, setReplyToAuthor] = useState(n.reply_to_author === 1);
   const [error, setError] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const senderInputRef = useRef<HTMLInputElement>(null);
+  const senderNameInputRef = useRef<HTMLInputElement>(null);
   const inboundInputRef = useRef<HTMLInputElement>(null);
   const replyToInputRef = useRef<HTMLInputElement>(null);
 
@@ -289,16 +293,18 @@ function Settings({
     setName(n.name);
     setInbound(localPart(n.inbound_address));
     setSender(localPart(n.from_address ?? ''));
+    setSenderName(n.from_name ?? '');
     setReplyToAddress(n.reply_to_address ?? '');
     setReplyToAuthor(n.reply_to_author === 1);
     setError(null);
     nameInputRef.current?.setCustomValidity('');
-  }, [editing, n.name, n.inbound_address, n.from_address, n.reply_to_address, n.reply_to_author]);
+  }, [editing, n.name, n.inbound_address, n.from_address, n.from_name, n.reply_to_address, n.reply_to_author]);
 
   function reset() {
     setName(n.name);
     setInbound(localPart(n.inbound_address));
     setSender(localPart(n.from_address ?? ''));
+    setSenderName(n.from_name ?? '');
     setReplyToAddress(n.reply_to_address ?? '');
     setReplyToAuthor(n.reply_to_author === 1);
     setError(null);
@@ -316,6 +322,7 @@ function Settings({
     name.trim() !== n.name ||
     inbound.trim() !== localPart(n.inbound_address) ||
     sender.trim() !== localPart(n.from_address ?? '') ||
+    senderName.trim() !== (n.from_name ?? '') ||
     replyToAddress.trim() !== (n.reply_to_address ?? '') ||
     replyToAuthor !== (n.reply_to_author === 1);
 
@@ -359,17 +366,20 @@ function Settings({
         name: trimmedName === n.name ? undefined : trimmedName,
         inbound_address: `${trimmedInbound}@${domain}`,
         from_address: sender.trim() ? `${sender.trim()}@${domain}` : '',
+        from_name: senderName.trim(),
         reply_to_address: replyTo,
         reply_to_author: replyToAuthor,
       });
       setName(trimmedName);
       setInbound(trimmedInbound.toLowerCase());
       setSender(sender.trim().toLowerCase());
+      setSenderName(senderName.trim());
       setReplyToAddress(replyTo.toLowerCase());
       onSaved();
     } catch (e) {
       const message = (e as Error).message;
       if (/inbound[_ ]address/i.test(message)) showInputError(inboundInputRef.current, message);
+      else if (/sender name/i.test(message)) showInputError(senderNameInputRef.current, message);
       else if (/from_address|sender/i.test(message)) showInputError(senderInputRef.current, message);
       else if (/reply[_ -]?to|email address/i.test(message)) showInputError(replyToInputRef.current, message);
       else if (/name/i.test(message)) showInputError(nameInputRef.current, message);
@@ -390,11 +400,12 @@ function Settings({
             e.preventDefault();
             void save();
           }}
-          className="flex flex-col gap-3 md:flex-row md:items-start"
+          className="flex flex-col gap-4"
         >
           <div className="min-w-0 flex-1 flex flex-col gap-4">
-            <div className="grid grid-cols-1 md:grid-cols-[45%_45%] gap-2 items-end">
-              <div className="min-w-0">
+            <div className="grid grid-cols-1 gap-4 md:-mx-3 md:grid-cols-[repeat(3,minmax(0,1fr))] md:gap-0">
+<div className="min-w-0 md:col-span-2 md:px-3">
+<div className="min-w-0">
                 <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Name</label>
                 <input
                   ref={nameInputRef}
@@ -429,25 +440,32 @@ function Settings({
                   className={inputCls}
                 />
               </div>
-              <div className="min-w-0">
-                <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  Sender <span className="normal-case tracking-normal text-slate-400">(defaults to "newsletter")</span>
-                </label>
-                <LocalPartInput
-                  value={sender}
-                  onChange={(value) => {
-                    setSender(value);
-                    senderInputRef.current?.setCustomValidity('');
-                    setError((current) => /sender|from_address/i.test(current ?? '') ? null : current);
-                  }}
-                  domain={domain}
-                  placeholder={defaultSenderLocal || 'default'}
-                  inputRef={senderInputRef}
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-[45%_45%] gap-2 items-start">
-              <div className="min-w-0">
+</div>
+<div className="flex items-start justify-end gap-2 md:col-start-3 md:px-3">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                reset();
+                onCancel();
+              }}
+              className="w-24 text-sm rounded px-3 py-1.5 border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-24 bg-slate-900 text-white text-sm rounded px-3 py-1.5 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
+            >
+              {saving ? 'Saving…' : 'Save'}
+            </button>
+          </div>
+</div>
+<div className="grid grid-cols-1 gap-4 md:-mx-3 md:grid-cols-[repeat(3,minmax(0,1fr))] md:gap-0 md:divide-x md:divide-slate-300 md:dark:divide-slate-600">
+<div className="min-w-0 md:px-3">
+<h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Authors send to:</h3>
+<div className="min-w-0">
                 <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Inbound address</label>
                 <LocalPartInput
                   value={inbound}
@@ -461,7 +479,44 @@ function Settings({
                   inputRef={inboundInputRef}
                 />
               </div>
-              <div className="min-w-0 flex flex-col gap-2">
+</div>
+<div className="min-w-0 md:px-3">
+<h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Sent as:</h3>
+<div className="min-w-0">
+                <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Sender address
+                </label>
+                <LocalPartInput
+                  value={sender}
+                  onChange={(value) => {
+                    setSender(value);
+                    senderInputRef.current?.setCustomValidity('');
+                    setError((current) => /sender|from_address/i.test(current ?? '') ? null : current);
+                  }}
+                  domain={domain}
+                  placeholder={defaultSenderLocal || 'default'}
+                  inputRef={senderInputRef}
+                />
+                <label className="mt-2 block text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                  Sender name <span className="normal-case tracking-normal text-slate-400">(optional)</span>
+                </label>
+                <input
+                  ref={senderNameInputRef}
+                  value={senderName}
+                  maxLength={64}
+                  onChange={(e) => {
+                    setSenderName(e.target.value);
+                    senderNameInputRef.current?.setCustomValidity('');
+                    setError((current) => /sender name/i.test(current ?? '') ? null : current);
+                  }}
+                  placeholder="Acme News"
+                  className={inputCls}
+                />
+              </div>
+</div>
+<div className="min-w-0 md:px-3">
+<h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Replies go to:</h3>
+<div className="min-w-0">
                 <div>
                   <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                     Reply-To address
@@ -482,7 +537,8 @@ function Settings({
                     className={inputCls}
                   />
                 </div>
-                <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                <span aria-hidden className="invisible mt-2 block text-xs uppercase tracking-wide">Sender name</span>
+<label className="mt-0.5 flex h-[30px] items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
                   <input
                     type="checkbox"
                     name="reply_to_author"
@@ -499,39 +555,23 @@ function Settings({
                   Use campaign author’s email for replies
                 </label>
               </div>
-            </div>
+</div>
+</div>
+
             {error && <div className="text-xs text-red-600">{error}</div>}
-          </div>
-          <div className="flex flex-col gap-2 md:w-28">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => {
-                reset();
-                onCancel();
-              }}
-              className="w-full text-sm rounded px-3 py-1.5 border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="w-full bg-slate-900 text-white text-sm rounded px-3 py-1.5 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
-            >
-              {saving ? 'Saving…' : 'Save'}
-            </button>
           </div>
         </form>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="min-w-0">
+        <div className="grid grid-cols-1 gap-4 md:-mx-3 md:grid-cols-[repeat(3,minmax(0,1fr))] md:gap-0 md:divide-x md:divide-slate-300 md:dark:divide-slate-600">
+          <div className="min-w-0 md:px-3">
+            <h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Authors send to:</h3>
             <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Inbound address</label>
             <LocalPartInput value={localPart(n.inbound_address)} onChange={() => {}} domain={domain} disabled />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 md:px-3">
+            <h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Sent as:</h3>
             <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-              Sender
+              Sender address
             </label>
             <LocalPartInput
               value={localPart(n.from_address ?? '')}
@@ -540,21 +580,25 @@ function Settings({
               disabled
               placeholder={defaultSenderLocal || 'default'}
             />
+            <label className="mt-2 block text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Sender name
+            </label>
+            <input type="text" value={n.from_name ?? ''} disabled placeholder="None" className={inputCls} />
           </div>
-          <div className="min-w-0 flex flex-col gap-2">
-            <div>
-              <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                Reply-To address
-              </label>
-              <input
-                type="text"
-                value={n.reply_to_address ?? ''}
-                disabled
-                placeholder={n.reply_to_author ? 'Using campaign author' : 'replies@example.com'}
-                className={inputCls}
-              />
-            </div>
-            <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+          <div className="min-w-0 md:px-3">
+            <h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Replies go to:</h3>
+            <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              Reply-To address
+            </label>
+            <input
+              type="text"
+              value={n.reply_to_address ?? ''}
+              disabled
+              placeholder={n.reply_to_author ? 'Using campaign author' : 'replies@example.com'}
+              className={inputCls}
+            />
+            <span aria-hidden className="invisible mt-2 block text-xs uppercase tracking-wide">Sender name</span>
+            <label className="mt-0.5 flex h-[30px] items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
               <input type="checkbox" checked={n.reply_to_author === 1} disabled />
               Use campaign author’s email for replies
             </label>
@@ -1036,4 +1080,4 @@ function TabButton({ active, onClick, children }: { active: boolean; onClick: ()
 }
 
 const inputCls =
-  'block w-full border border-slate-300 rounded px-2 py-1 text-sm mt-0.5 bg-white text-slate-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed disabled:border-slate-200 dark:disabled:bg-slate-800/40 dark:disabled:text-slate-400 dark:disabled:border-slate-700';
+  'block w-full border border-slate-300 rounded px-2 py-1 text-sm mt-0.5 bg-white text-slate-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 disabled:bg-slate-50 disabled:text-slate-500 disabled:cursor-not-allowed disabled:border-slate-200 dark:disabled:bg-slate-800/40 dark:disabled:text-slate-300 dark:disabled:border-slate-700';

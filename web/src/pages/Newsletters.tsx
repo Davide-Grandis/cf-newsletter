@@ -30,7 +30,9 @@ export default function Newsletters() {
   const [inboundLocal, setInboundLocal] = useState('');
   const inboundInputRef = useRef<HTMLInputElement>(null);
   const [senderLocal, setSenderLocal] = useState('');
+  const [senderName, setSenderName] = useState('');
   const senderInputRef = useRef<HTMLInputElement>(null);
+  const senderNameInputRef = useRef<HTMLInputElement>(null);
   const replyToInputRef = useRef<HTMLInputElement>(null);
   const [replyToAuthor, setReplyToAuthor] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -101,7 +103,7 @@ export default function Newsletters() {
   }
 
   const create = useMutation({
-    mutationFn: (body: { name: string; inbound_address: string; from_address?: string; reply_to_address?: string; reply_to_author: boolean }) =>
+    mutationFn: (body: { name: string; inbound_address: string; from_address?: string; from_name?: string; reply_to_address?: string; reply_to_author: boolean }) =>
       api<{ routing_warning?: string }>('/api/newsletters', { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (res) => {
       setWarn(res.routing_warning ?? null);
@@ -161,6 +163,7 @@ export default function Newsletters() {
         name,
         inbound_address: `${inbound}@${domain}`,
         from_address: sender ? `${sender}@${domain}` : undefined,
+        from_name: senderName.trim() || undefined,
         reply_to_address: replyTo || undefined,
         reply_to_author: useAuthorReplyTo,
       },
@@ -170,12 +173,14 @@ export default function Newsletters() {
           setCreateSuccess(`Newsletter "${name}" created.`);
           setInboundLocal('');
           setSenderLocal('');
+          setSenderName('');
           setReplyToAuthor(false);
           setShowCreateForm(false);
         },
         onError: (e) => {
           const message = (e as Error).message;
           if (/inbound[_ ]address/i.test(message)) showInputError(inboundInputRef.current, message);
+          else if (/sender name/i.test(message)) showInputError(senderNameInputRef.current, message);
           else if (/from_address|sender/i.test(message)) showInputError(senderInputRef.current, message);
           else if (/reply[_ -]?to|email address/i.test(message)) showInputError(replyToInputRef.current, message);
           else if (/name/i.test(message)) showInputError(nameInputRef.current, message);
@@ -187,11 +192,12 @@ export default function Newsletters() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-semibold">
           Newsletters
           {list.data && (
-            <span className="ml-2 text-xl font-normal text-slate-500 dark:text-slate-400">
+            <span className="ml-2 text-base font-normal text-slate-500 dark:text-slate-400">
               (total {list.data.total}, enabled {list.data.enabledTotal})
             </span>
           )}
@@ -200,6 +206,20 @@ export default function Newsletters() {
           Each newsletter is an independent mailing list with its own inbound address, authors and
           subscribers.
         </p>
+        </div>
+        {canCreate && !showCreateForm && (
+          <button
+            type="button"
+            onClick={() => {
+              setErr(null);
+              setCreateSuccess(null);
+              setShowCreateForm(true);
+            }}
+            className="shrink-0 bg-slate-900 text-white text-sm rounded px-3 py-1.5 dark:bg-slate-100 dark:text-slate-900"
+          >
+            Add newsletter
+          </button>
+        )}
       </div>
 
       {warn && (
@@ -214,17 +234,13 @@ export default function Newsletters() {
         </div>
       )}
 
-      {canCreate && (
-        <div
-          className={`rounded border p-3 bg-white dark:bg-slate-900 ${
-            showCreateForm ? 'border-orange-500 dark:border-orange-400' : 'border-slate-200 dark:border-slate-800'
-          }`}
-        >
-          {showCreateForm ? (
-            <form noValidate onSubmit={onCreate} className="flex flex-col gap-3 md:flex-row md:items-start">
+      {canCreate && showCreateForm && (
+        <div className="rounded border p-3 bg-white dark:bg-slate-900 border-orange-500 dark:border-orange-400">
+            <form noValidate onSubmit={onCreate} className="flex flex-col gap-4">
               <div className="min-w-0 flex-1 flex flex-col gap-4">
-                <div className="grid grid-cols-1 md:grid-cols-[45%_45%] gap-2 items-end">
-                  <div className="min-w-0">
+                <div className="grid grid-cols-1 gap-4 md:-mx-3 md:grid-cols-[repeat(3,minmax(0,1fr))] md:gap-0">
+<div className="min-w-0 md:col-span-2 md:px-3">
+<div className="min-w-0">
                     <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Name</label>
                     <input
                       ref={nameInputRef}
@@ -256,25 +272,36 @@ export default function Newsletters() {
                       className={inputCls}
                     />
                   </div>
-                  <div className="min-w-0">
-                    <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                      Sender <span className="normal-case tracking-normal text-slate-400">(defaults to "newsletter")</span>
-                    </label>
-                    <LocalPartInput
-                      value={senderLocal}
-                      onChange={(value) => {
-                        setSenderLocal(value);
-                        senderInputRef.current?.setCustomValidity('');
-                        setErr((current) => /sender|from_address/i.test(current ?? '') ? null : current);
-                      }}
-                      domain={domain}
-                      placeholder={defaultSenderLocal || 'default'}
-                      inputRef={senderInputRef}
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-[45%_45%] gap-2 items-start">
-                  <div className="min-w-0">
+</div>
+<div className="flex items-start justify-end gap-2 md:col-start-3 md:px-3">
+                <button
+                  type="button"
+                  disabled={create.isPending}
+                  onClick={() => {
+                    setErr(null);
+                    setInboundLocal('');
+                    setSenderLocal('');
+                    setSenderName('');
+                    setReplyToAuthor(false);
+                    setShowCreateForm(false);
+                  }}
+                  className="w-24 text-sm rounded px-3 py-1.5 border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={create.isPending}
+                  className="w-24 bg-slate-900 text-white text-sm rounded px-3 py-1.5 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
+                >
+                  {create.isPending ? 'Saving…' : 'Save'}
+                </button>
+              </div>
+</div>
+<div className="grid grid-cols-1 gap-4 md:-mx-3 md:grid-cols-[repeat(3,minmax(0,1fr))] md:gap-0 md:divide-x md:divide-slate-300 md:dark:divide-slate-600">
+<div className="min-w-0 md:px-3">
+<h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Authors send to:</h3>
+<div className="min-w-0">
                     <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">Inbound address</label>
                     <LocalPartInput
                       value={inboundLocal}
@@ -288,7 +315,44 @@ export default function Newsletters() {
                       inputRef={inboundInputRef}
                     />
                   </div>
-                  <div className="min-w-0 flex flex-col gap-2">
+</div>
+<div className="min-w-0 md:px-3">
+<h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Sent as:</h3>
+<div className="min-w-0">
+                    <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Sender address
+                    </label>
+                    <LocalPartInput
+                      value={senderLocal}
+                      onChange={(value) => {
+                        setSenderLocal(value);
+                        senderInputRef.current?.setCustomValidity('');
+                        setErr((current) => /sender|from_address/i.test(current ?? '') ? null : current);
+                      }}
+                      domain={domain}
+                      placeholder={defaultSenderLocal || 'default'}
+                      inputRef={senderInputRef}
+                    />
+                    <label className="mt-2 block text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Sender name <span className="normal-case tracking-normal text-slate-400">(optional)</span>
+                    </label>
+                    <input
+                      ref={senderNameInputRef}
+                      value={senderName}
+                      maxLength={64}
+                      onChange={(e) => {
+                        setSenderName(e.target.value);
+                        senderNameInputRef.current?.setCustomValidity('');
+                        setErr((current) => /sender name/i.test(current ?? '') ? null : current);
+                      }}
+                      placeholder="Acme News"
+                      className={inputCls}
+                    />
+                  </div>
+</div>
+<div className="min-w-0 md:px-3">
+<h3 className="mb-2 text-sm font-medium italic text-slate-700 dark:text-slate-200">Replies go to:</h3>
+<div className="min-w-0">
                     <div>
                       <label className="text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
                         Reply-To address <span className="normal-case tracking-normal text-slate-400">(optional)</span>
@@ -307,7 +371,8 @@ export default function Newsletters() {
                         className={inputCls}
                       />
                     </div>
-                    <label className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
+                    <span aria-hidden className="invisible mt-2 block text-xs uppercase tracking-wide">Sender name</span>
+<label className="mt-0.5 flex h-[30px] items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
                       <input
                         type="checkbox"
                         name="reply_to_author"
@@ -317,48 +382,12 @@ export default function Newsletters() {
                       Use campaign author’s email for replies
                     </label>
                   </div>
-                </div>
+</div>
+</div>
+
                 {err && <div className="text-xs text-red-600">{err}</div>}
               </div>
-              <div className="flex flex-col gap-2 md:w-28">
-                <button
-                  type="button"
-                  disabled={create.isPending}
-                  onClick={() => {
-                    setErr(null);
-                    setInboundLocal('');
-                    setSenderLocal('');
-                    setReplyToAuthor(false);
-                    setShowCreateForm(false);
-                  }}
-                  className="w-full text-sm rounded px-3 py-1.5 border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-600 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={create.isPending}
-                  className="w-full bg-slate-900 text-white text-sm rounded px-3 py-1.5 disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900"
-                >
-                  {create.isPending ? 'Saving…' : 'Save'}
-                </button>
-              </div>
             </form>
-          ) : (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => {
-                  setErr(null);
-                  setCreateSuccess(null);
-                  setShowCreateForm(true);
-                }}
-                className="bg-slate-900 text-white text-sm rounded px-3 py-1.5 dark:bg-slate-100 dark:text-slate-900"
-              >
-                Add newsletter
-              </button>
-            </div>
-          )}
         </div>
       )}
 
@@ -588,10 +617,10 @@ export function LocalPartInput({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value.replace(/@.*$/, '').trimStart())}
         placeholder={placeholder}
-        className="flex-[3] min-w-0 px-2 py-1 text-sm bg-transparent text-slate-900 outline-none disabled:cursor-not-allowed disabled:text-slate-500 dark:text-slate-100 dark:disabled:text-slate-400"
+        className="flex-[3] min-w-0 px-2 py-1 text-sm bg-transparent text-slate-900 outline-none disabled:cursor-not-allowed disabled:text-slate-500 dark:text-slate-100 dark:disabled:text-slate-300"
       />
       {domain && (
-        <span className="flex-[4] min-w-0 flex items-center px-2 text-sm text-slate-400 bg-slate-50 border-l border-slate-200 select-none dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-500">
+        <span className="flex-[4] min-w-0 flex items-center px-2 text-sm text-slate-400 bg-slate-50 border-l border-slate-200 select-none dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-300">
           @{domain}
         </span>
       )}

@@ -34,6 +34,9 @@ const KEYS_TTL_MS = 60 * 60 * 1000;
 const MIN_FETCH_INTERVAL_MS = 60 * 1000;
 const keyCache = new Map<string, { keys: Map<string, CryptoKey>; fetchedAt: number }>();
 const fetchAttempts = new Map<string, number>();
+// Concurrent requests (a page load fires several) share one certs fetch instead
+// of seeing an empty key set while the first request's fetch is still running.
+const inflight = new Map<string, Promise<Map<string, CryptoKey>>>();
 
 function b64urlBytes(value: string): Uint8Array {
   const b64 = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=');
@@ -47,8 +50,21 @@ function b64urlJson<T>(value: string): T {
 async function signingKeys(teamDomain: string, fetcher: typeof fetch, refresh: boolean, nowMs: number): Promise<Map<string, CryptoKey>> {
   const cached = keyCache.get(teamDomain);
   if (cached && !refresh && nowMs - cached.fetchedAt < KEYS_TTL_MS) return cached.keys;
+  const pending = inflight.get(teamDomain);
+  if (pending) return pending;
   if (nowMs - (fetchAttempts.get(teamDomain) ?? 0) < MIN_FETCH_INTERVAL_MS) return cached?.keys ?? new Map();
   fetchAttempts.set(teamDomain, nowMs);
+  const load = loadSigningKeys(teamDomain, fetcher, cached, nowMs).finally(() => inflight.delete(teamDomain));
+  inflight.set(teamDomain, load);
+  return load;
+}
+
+async function loadSigningKeys(
+  teamDomain: string,
+  fetcher: typeof fetch,
+  cached: { keys: Map<string, CryptoKey>; fetchedAt: number } | undefined,
+  nowMs: number,
+): Promise<Map<string, CryptoKey>> {
   let body: { keys?: Jwk[] };
   try {
     const res = await fetcher(`https://${teamDomain}/cdn-cgi/access/certs`);
@@ -157,6 +173,7 @@ export function resetAccessCaches(): void {
   configCache = null;
   keyCache.clear();
   fetchAttempts.clear();
+  inflight.clear();
   activeConfigs.clear();
 }
 

@@ -67,7 +67,7 @@ function Layout() {
   // Analytics shows a wide multi-column table, so it gets extra width; every
   // other page keeps the standard reading width.
   const { pathname } = useLocation();
-  const contentWidth = pathname.startsWith('/logs') ? 'max-w-screen-2xl' : 'max-w-6xl';
+  const contentWidth = pathname.startsWith('/logs') || pathname === '/campaigns' ? 'max-w-screen-2xl' : 'max-w-6xl';
 
   // Apply the user's stored preference once their identity loads. The server
   // is the source of truth (so the theme follows the user across devices). If

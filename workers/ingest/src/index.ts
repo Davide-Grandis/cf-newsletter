@@ -254,9 +254,10 @@ export default {
     await env.DB
       .prepare(
         "UPDATE campaigns SET total_recipients = ?, status = CASE WHEN ? = 0 AND status = 'sending' THEN 'done' ELSE status END, " +
+          "completed_at = CASE WHEN ? = 0 AND status = 'sending' THEN datetime('now') ELSE completed_at END, " +
           "delivery_state = CASE WHEN ? > 0 THEN 'scheduled' END WHERE id = ?",
       )
-      .bind(total, total, total, campaignId)
+      .bind(total, total, total, total, campaignId)
       .run();
     await writeLog(env.DB, {
       source: 'ingest',

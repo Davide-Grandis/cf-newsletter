@@ -2,10 +2,16 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { api, Campaign, Page } from '../api';
-import { fmtLocal } from '../utils/date';
+import { fmtDate } from '../utils/date';
 import { Tooltip } from '../components/Tooltip';
 import { PAGE_SIZE, Pagination } from '../components/Pagination';
 import { RefreshIcon } from './Dashboard';
+
+// Every column except Subject has a fixed width. Subject takes what is left of a
+// table that is 30% narrower than the page: table = fixed + 0.7 * (page - fixed).
+const COL_WIDTHS = [150, 100, 110, 80, 80, 90, 150, 150];
+const FIXED_COLS_PX = COL_WIDTHS.reduce((a, b) => a + b, 0);
+const TABLE_WIDTH = `max(${FIXED_COLS_PX}px, calc(${FIXED_COLS_PX}px + 0.7 * (100% - ${FIXED_COLS_PX}px)))`;
 
 export default function Campaigns() {
   const [page, setPage] = useState(0);
@@ -18,7 +24,7 @@ export default function Campaigns() {
   });
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-full space-y-6" style={{ width: TABLE_WIDTH }}>
       <div className="flex items-center gap-3">
         <h1 className="text-xl font-semibold">Campaigns</h1>
         <button
@@ -34,8 +40,12 @@ export default function Campaigns() {
       {isLoading ? (
         <div className="text-sm text-slate-500 dark:text-slate-400">Loading…</div>
       ) : (
-        <div className="bg-white border border-slate-200 rounded overflow-hidden dark:bg-slate-900 dark:border-slate-800">
-          <table className="w-full text-sm">
+        <div className="overflow-x-auto bg-white border border-slate-200 rounded dark:bg-slate-900 dark:border-slate-800">
+          <table className="w-full table-fixed text-sm">
+            <colgroup>
+              <col />
+              {COL_WIDTHS.map((w, i) => <col key={i} style={{ width: w }} />)}
+            </colgroup>
             <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
               <tr>
                 <Th align="left" label="Subject" hint="(click for details)" tip="Campaign email subject line" />
@@ -45,13 +55,14 @@ export default function Campaigns() {
                 <Th align="right" label="Sent" tip="Emails successfully accepted for delivery" className="px-4" />
                 <Th align="right" label="Failed" tip="Emails that failed to send" className="px-4" />
                 <Th align="right" label="Bounces" tip="Delivery failures reported by the receiving mail server (detected asynchronously)" className="px-4" />
-                <Th align="left" label="Started at" tip="When the campaign started, in your local time" className="px-4" />
+                <Th align="left" label="Started at" tip="When the campaign started, in your local time" className="px-4 whitespace-nowrap" />
+                <Th align="left" label="Completed at" tip="When the last email of a finished campaign was sent, in your local time" className="px-4 whitespace-nowrap" />
               </tr>
             </thead>
             <tbody>
               {data?.items.map((c) => (
                 <tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50">
-                  <td className="p-2">
+                  <td className="p-2 break-words">
                     <Link to={`/campaigns/${c.id}`} className="text-slate-900 hover:underline dark:text-slate-100">
                       {c.subject || '(no subject)'}
                     </Link>
@@ -65,11 +76,12 @@ export default function Campaigns() {
                   <td className="px-4 py-2 text-right text-emerald-700 dark:text-emerald-400">{c.sent_count}</td>
                   <td className="px-4 py-2 text-right text-red-700 dark:text-red-400">{c.failed_count}</td>
                   <td className="px-4 py-2 text-right text-amber-700 dark:text-amber-400">{c.bounce_count || '—'}</td>
-                  <td className="px-4 py-2 text-slate-500 dark:text-slate-400">{fmtLocal(c.created_at)}</td>
+                  <td className="px-4 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{fmtDate(c.created_at)}</td>
+                  <td className="px-4 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{fmtDate(c.completed_at) || '—'}</td>
                 </tr>
               ))}
               {data && data.items.length === 0 && (
-                <tr><td colSpan={8} className="p-4 text-center text-slate-500 dark:text-slate-400">No campaigns yet.</td></tr>
+                <tr><td colSpan={9} className="p-4 text-center text-slate-500 dark:text-slate-400">No campaigns yet.</td></tr>
               )}
             </tbody>
           </table>

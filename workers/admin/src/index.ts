@@ -23,7 +23,7 @@ import {
   dayStartSql,
   type WarmupState,
 } from '../../../shared/warmup';
-import { buildEmail, sanitizeDisplayName, type AttachmentPart } from '../../../shared/mime';
+import { buildEmail, sanitizeDisplayName, senderAddress, type AttachmentPart } from '../../../shared/mime';
 import { consoleAccessEmail } from './access-email';
 import { verifiedAccessRequest } from './access-jwt';
 import { sanitizeFooterHtml } from '../../../shared/footer';
@@ -298,6 +298,18 @@ function validateFromAddress(
     return { value: name ? `${name} <${addr}>` : addr };
   }
   return { value: addr };
+}
+
+const FROM_NAME_MAX = 64;
+
+// Optional sender display name (RFC 5322 display-name). Control characters and
+// repeated whitespace are collapsed; empty clears it.
+function normalizeFromName(value: unknown): { value: string | null } | { error: string } {
+  if (value === undefined || value === null) return { value: null };
+  if (typeof value !== 'string') return { error: 'sender name must be a string' };
+  const name = sanitizeDisplayName(value);
+  if (name.length > FROM_NAME_MAX) return { error: `Sender name is too long. Max length is ${FROM_NAME_MAX} characters.` };
+  return { value: name || null };
 }
 
 function normalizeReplyToAddress(value: unknown): { value: string | null } | { error: string } {
@@ -999,7 +1011,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     const [page, counts, filteredCount] = await Promise.all([
       env.DB
         .prepare(
-          `SELECT n.id, n.name, n.inbound_address, n.from_address, n.slug, n.allow_public_signup, n.enabled, n.created_at, ` +
+          `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.slug, n.allow_public_signup, n.enabled, n.created_at, ` +
             `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id) AS subscriber_count, ` +
             `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND s.status='active') AS active_count, ` +
             `(SELECT COUNT(*) FROM authors a WHERE a.newsletter_id = n.id) AS author_count ` +
@@ -1037,10 +1049,11 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     // Creating newsletters is a super_admin action unless the global toggle
     // ALLOW_ADMIN_NEWSLETTER_CRUD lets admins do it too.
     if (!allowNlCrud) return forbidden();
-    const { name, inbound_address, from_address, reply_to_address, reply_to_author, footer_html, footer_text } = await req.json<{
+    const { name, inbound_address, from_address, from_name, reply_to_address, reply_to_author, footer_html, footer_text } = await req.json<{
       name?: string;
       inbound_address?: string;
       from_address?: string;
+      from_name?: string | null;
       reply_to_address?: unknown;
       reply_to_author?: unknown;
       footer_html?: string | null;
@@ -1065,6 +1078,8 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       if ('error' in r) return Response.json({ error: r.error }, { status: 400 });
       from = r.value;
     }
+    const fromName = normalizeFromName(from_name);
+    if ('error' in fromName) return Response.json({ error: fromName.error }, { status: 400 });
     const replyTo = normalizeReplyToAddress(reply_to_address);
     if ('error' in replyTo) return Response.json({ error: replyTo.error }, { status: 400 });
     if (reply_to_author !== undefined && typeof reply_to_author !== 'boolean') {
@@ -1081,10 +1096,10 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     const statements = [
       env.DB
         .prepare(
-          'INSERT INTO newsletters (id, name, inbound_address, from_address, reply_to_address, reply_to_author, footer_html, footer_text, slug, enabled) ' +
-            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
+          'INSERT INTO newsletters (id, name, inbound_address, from_address, from_name, reply_to_address, reply_to_author, footer_html, footer_text, slug, enabled) ' +
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
         )
-        .bind(id, nm, addr, from, replyTo.value, reply_to_author === true ? 1 : 0, fh.value, ft.value, slug),
+        .bind(id, nm, addr, from, fromName.value, replyTo.value, reply_to_author === true ? 1 : 0, fh.value, ft.value, slug),
     ];
     // Keep the ">= 1 admin per newsletter" invariant: an admin who creates a
     // newsletter (via the toggle) is auto-assigned to it. Super admins assign
@@ -1112,6 +1127,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       name: nm,
       inbound_address: addr,
       from_address: from,
+      from_name: fromName.value,
       reply_to_address: replyTo.value,
       reply_to_author: reply_to_author === true ? 1 : 0,
       enabled: 1,
@@ -1251,7 +1267,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       if (m === 'GET') {
         const row = await env.DB
           .prepare(
-            `SELECT n.id, n.name, n.inbound_address, n.from_address, n.reply_to_address, n.reply_to_author, n.footer_html, n.footer_text, n.footer_incoming, ` +
+            `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.reply_to_address, n.reply_to_author, n.footer_html, n.footer_text, n.footer_incoming, ` +
               `n.mail_merge_enabled, n.mail_merge_incoming, n.mail_merge_html, n.mail_merge_text, n.slug, n.allow_public_signup, n.tracking_enabled, n.enabled, n.created_at, ` +
               `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id) AS subscriber_count, ` +
               `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND s.status='active') AS active_count, ` +
@@ -1270,6 +1286,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           enabled?: boolean;
           inbound_address?: string;
           from_address?: string | null;
+          from_name?: string | null;
           reply_to_address?: unknown;
           reply_to_author?: unknown;
           footer_html?: string | null;
@@ -1315,6 +1332,12 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           if ('error' in r) return Response.json({ error: r.error }, { status: 400 });
           sets.push('from_address = ?');
           binds.push(r.value);
+        }
+        if ('from_name' in body) {
+          const fromName = normalizeFromName(body.from_name);
+          if ('error' in fromName) return Response.json({ error: fromName.error }, { status: 400 });
+          sets.push('from_name = ?');
+          binds.push(fromName.value);
         }
         if ('reply_to_address' in body) {
           const replyTo = normalizeReplyToAddress(body.reply_to_address);
@@ -1843,9 +1866,9 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
         .bind(confirmToken, sid)
         .run();
       const nl = await env.DB
-        .prepare('SELECT name, from_address FROM newsletters WHERE id = ?')
+        .prepare('SELECT name, from_address, from_name FROM newsletters WHERE id = ?')
         .bind(nid)
-        .first<{ name: string; from_address: string | null }>();
+        .first<{ name: string; from_address: string | null; from_name: string | null }>();
       if (nl && env.SEND_EMAIL) {
         const base = resolveTrackingBaseUrl(
           (env as unknown as Record<string, string | undefined>).TRACKING_BASE_URL ?? '',
@@ -1875,7 +1898,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           `Confirm your subscription to ${nl.name}\n\n` +
           `Please confirm you want to receive ${nl.name} at this address by opening:\n${verifyUrl}\n\n` +
           `If you didn't request this, ignore this email — no subscription is created until you confirm.`;
-        const raw = buildEmail({ from: fromHeader, to: { name: sub.full_name, email: sub.email }, subject, messageId, text, html, attachments: [], headers: { 'X-Entity-Ref-ID': messageId } });
+        const raw = buildEmail({ from: senderAddress(fromHeader, nl.from_name), to: { name: sub.full_name, email: sub.email }, subject, messageId, text, html, attachments: [], headers: { 'X-Entity-Ref-ID': messageId } });
         await env.SEND_EMAIL.send(new EmailMessage(fromAddr, sub.email, raw));
       }
       return Response.json({ ok: true });
@@ -1972,6 +1995,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           `SELECT c.id, c.newsletter_id, n.name AS newsletter_name, c.subject, ${CAMPAIGN_STATUS_SQL} AS status, c.delivery_state, ` +
             `c.total_recipients, c.sent_count, c.failed_count, ` +
             `c.attachment_count, c.link_mode, c.created_at, ` +
+            `c.completed_at, ` +
             `(SELECT COUNT(*) FROM sends s WHERE s.campaign_id = c.id AND s.status = 'bounced') AS bounce_count ` +
             `FROM campaigns c LEFT JOIN newsletters n ON n.id = c.newsletter_id ` +
             `${where} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`,
@@ -2256,6 +2280,33 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
   // (ingest -> queue -> consumer) with recipient engagement `events`
   // (open/click/bounce/unsubscribe/download). Offset-paginated (cursor =
   // offset) and ordered newest-first.
+
+  // Hourly send counts (UTC buckets) for the Logs page analytics chart. The
+  // client re-buckets them into its own local days/hours.
+  if (m === 'GET' && p === '/api/logs/analytics') {
+    const hours = clamp(Number(url.searchParams.get('hours') ?? '168') || 168, 1, 720);
+    const conds = ["s.status IN ('sent','bounced')", "datetime(s.sent_at) >= datetime('now', ?)"];
+    const binds: unknown[] = [`-${hours} hours`];
+    if (!isSuper) {
+      if (auth.newsletterIds.length === 0) {
+        conds.push('1 = 0');
+      } else {
+        conds.push(`c.newsletter_id IN (${inPlaceholders(auth.newsletterIds.length)})`);
+        binds.push(...auth.newsletterIds);
+      }
+    }
+    const { results } = await env.DB
+      .prepare(
+        "SELECT strftime('%Y-%m-%dT%H:00:00Z', s.sent_at) AS hour, " +
+          "SUM(CASE WHEN s.status = 'sent' THEN 1 ELSE 0 END) AS delivered, " +
+          "SUM(CASE WHEN s.status = 'bounced' THEN 1 ELSE 0 END) AS bounced " +
+          'FROM sends s JOIN campaigns c ON c.id = s.campaign_id ' +
+          `WHERE ${conds.join(' AND ')} GROUP BY hour ORDER BY hour`,
+      )
+      .bind(...binds)
+      .all<{ hour: string; delivered: number; bounced: number }>();
+    return Response.json({ hours, items: results ?? [] });
+  }
 
   if (m === 'GET' && p === '/api/logs') {
     const limit = clamp(Number(url.searchParams.get('limit') ?? '50'), 1, 200);

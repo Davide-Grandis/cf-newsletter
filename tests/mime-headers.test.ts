@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildEmail, formatAddress, formatEmailDate, formatListId, parseAddress, sanitizeDisplayName, textToHtml } from '../shared/mime';
+import { buildEmail, formatAddress, formatEmailDate, formatListId, parseAddress, sanitizeDisplayName, senderAddress, textToHtml } from '../shared/mime';
 import { applyMailMerge } from '../shared/mail-merge';
 import { mailtoUnsubscribeAddress, mailtoTokenMatches, parseMailtoUnsubscribe } from '../shared/tracking';
 
@@ -132,4 +132,16 @@ test('a text-only campaign renders a non-empty, personalised HTML part', () => {
   assert.equal(html, '<p>Hi Jane &lt;Doe&gt;</p>\n<p>News</p>');
   const raw = buildEmail({ ...base, to: 'x@example.com', text: 'Hi\n\nNews', html: textToHtml('Hi\n\nNews') });
   assert.match(raw.split('text/html; charset=UTF-8')[1]!, /<p>Hi<\/p>/);
+});
+
+test('newsletter sender name is rendered as an RFC 5322 name-addr in From', () => {
+  const from = (name: string | null) => /^From: (.*)$/m.exec(headersOf(buildEmail({ ...base, from: senderAddress('news@example.com', name), to: 'x@example.com' })))![1];
+  assert.equal(from('Acme News'), 'Acme News <news@example.com>');
+  assert.equal(from('Smith, John'), '"Smith, John" <news@example.com>');
+  assert.equal(from(null), 'news@example.com');
+  assert.equal(from('  '), 'news@example.com');
+  assert.doesNotMatch(headersOf(buildEmail({ ...base, from: senderAddress('news@example.com', 'A\r\nBcc: x@y.z'), to: 'x@example.com' })), /^Bcc:/m);
+  assert.match(from('Café')!, /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?= <news@example.com>$/);
+  assert.deepEqual(senderAddress('Old <news@example.com>', 'New'), { name: 'New', email: 'news@example.com' });
+  assert.equal(senderAddress('Old <news@example.com>', null), 'Old <news@example.com>');
 });

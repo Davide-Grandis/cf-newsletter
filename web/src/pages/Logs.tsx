@@ -1,22 +1,24 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Fragment, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fetchApi, LogRow, Page } from '../api';
-import { fmtDate, fmtUtc } from '../utils/date';
+import { fmtDate } from '../utils/date';
 import { Tooltip } from '../components/Tooltip';
 import { RefreshIcon } from './Dashboard';
 import { PAGE_SIZE, Pagination } from '../components/Pagination';
+import SendAnalytics from '../components/SendAnalytics';
 
 const SOURCES = ['', 'ingest', 'consumer', 'tracker', 'bounce', 'admin', 'cleanup'];
 const LEVELS = ['', 'error', 'warn', 'info', 'debug'];
 
 export default function Logs() {
-  // `input` is the live text box; `q` is the applied search (on submit).
+  // `input` is the live text box; `q` is the applied search (debounced as you type, or immediately on Enter).
   const [input, setInput] = useState('');
   const [q, setQ] = useState('');
   const [source, setSource] = useState('');
   const [level, setLevel] = useState('info');
   const [page, setPage] = useState(0);
+  const [colW, setColW] = useState({ newsletter: 144, campaign: 518 });
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   function toggleExpand(key: string) {
@@ -55,6 +57,17 @@ export default function Logs() {
     setPage(0);
   };
 
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const v = input.trim();
+      if (v !== q) {
+        setQ(v);
+        setPage(0);
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [input, q]);
+
   const [exporting, setExporting] = useState(false);
   async function onExport() {
     setExporting(true);
@@ -81,43 +94,33 @@ export default function Logs() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold">Logs</h1>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onExport}
-              disabled={exporting}
-              className="text-sm bg-white border border-slate-200 rounded px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-              {exporting ? 'Exporting…' : 'Export CSV'}
-            </button>
-            <button
-              type="button"
-              onClick={() => logs.refetch()}
-              disabled={logs.isFetching}
-              className="inline-flex items-center gap-1.5 text-sm border border-slate-200 rounded px-3 py-1.5 bg-white hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-800"
-            >
-              <RefreshIcon spinning={logs.isFetching} />
-              Refresh
-            </button>
-          </div>
-        </div>
-        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400 max-w-3xl">
-          Unified activity feed across the whole pipeline: the ingest worker firing on inbound
-          email, queue enqueue details, and consumer send activity — merged with recipient
-          engagement events (open, click, bounce, unsubscribe, download).
-        </p>
-      </div>
+      <SendAnalytics />
+
+      <h1 className="text-xl font-semibold">Logs</h1>
 
       <form onSubmit={onSearch} className="flex flex-wrap items-center gap-2">
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Search event, message, email, campaign…"
-          className="flex-1 min-w-[16rem] border border-slate-300 rounded px-3 py-1.5 text-sm bg-white text-slate-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100"
-        />
+        <div className="relative flex-1 min-w-[16rem]">
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Search event, message, email, campaign…"
+            className="w-full border border-slate-300 rounded pl-3 pr-8 py-1.5 text-sm bg-white text-slate-900 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100"
+          />
+          {input && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setInput('');
+                setQ('');
+                setPage(0);
+              }}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+            >
+              ✕
+            </button>
+          )}
+        </div>
         <select
           value={source}
           onChange={(e) => resetTo(setSource)(e.target.value)}
@@ -136,12 +139,25 @@ export default function Logs() {
             <option key={l} value={l}>{l ? `${l}+` : 'All levels'}</option>
           ))}
         </select>
-        <button
-          type="submit"
-          className="text-sm border border-slate-200 rounded px-3 py-1.5 bg-white hover:bg-slate-50 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-800"
-        >
-          Search
-        </button>
+        <div className="flex items-center gap-2 ml-6">
+          <button
+            type="button"
+            onClick={onExport}
+            disabled={exporting}
+            className="text-sm bg-white border border-slate-200 rounded px-3 py-1.5 hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            {exporting ? 'Exporting…' : 'Export'}
+          </button>
+          <button
+            type="button"
+            onClick={() => logs.refetch()}
+            disabled={logs.isFetching}
+            className="inline-flex items-center gap-1.5 text-sm border border-slate-200 rounded px-3 py-1.5 bg-white hover:bg-slate-50 disabled:opacity-50 dark:bg-slate-900 dark:border-slate-700 dark:hover:bg-slate-800"
+          >
+            <RefreshIcon spinning={logs.isFetching} />
+            Refresh
+          </button>
+        </div>
       </form>
 
       {logs.isLoading ? (
@@ -150,14 +166,14 @@ export default function Logs() {
         <div className="text-sm text-red-600">{(logs.error as Error).message}</div>
       ) : (
         <>
-          <div className="bg-white border border-slate-200 rounded overflow-hidden dark:bg-slate-900 dark:border-slate-800">
+          <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto dark:bg-slate-900 dark:border-slate-800">
             <table className="w-full text-sm table-fixed">
-              <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+              <thead className="border-b border-slate-200 text-slate-600 dark:border-slate-800 dark:text-slate-300">
                 <tr>
-                  <Th label="Time" tip="Date and time of the log entry (UTC)" className="whitespace-nowrap w-48" />
+                  <Th label="Date/time" tip="Date and time of the log entry" className="whitespace-nowrap w-36" />
                   <Th label="Level" tip="Severity: debug, info, warn or error" className="w-16" />
-                  <Th label="Newsletter" tip="Newsletter this entry is associated with" className="w-36" />
-                  <Th label="Campaign" tip="Campaign this entry is associated with" className="w-72" />
+                  <Th label="Newsletter" tip="Newsletter this entry is associated with. Drag the right edge to resize." width={colW.newsletter} onResize={(w) => setColW((c) => ({ ...c, newsletter: w }))} />
+                  <Th label="Campaign" tip="Campaign this entry is associated with. Drag the right edge to resize." width={colW.campaign} onResize={(w) => setColW((c) => ({ ...c, campaign: w }))} />
                   <Th label="Source" tip="Worker that produced this log entry (ingest, consumer, tracker, bounce, admin, cleanup)" className="w-24" />
                   <Th label="Event" tip="Machine-readable event code, e.g. queue.enqueued or send.bounced" className="w-40" />
                   <Th label="Description" tip="Human-readable summary. Click a row to expand the full detail payload." />
@@ -175,16 +191,16 @@ export default function Logs() {
                   return (
                     <Fragment key={key}>
                       <tr
-                        className={`border-t border-slate-100 align-top dark:border-slate-800 ${
+                        className={`border-t border-slate-100 align-top dark:border-slate-800/50 ${
                           hasDetail ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50' : ''
                         }`}
                         onClick={hasDetail ? () => toggleExpand(key) : undefined}
                       >
                         <td className="px-3 py-1 whitespace-nowrap overflow-hidden text-slate-500 dark:text-slate-400">
-                          <Tooltip text={fmtUtc(r.ts)}>{fmtDate(r.ts)}</Tooltip>
+                          {fmtDate(r.ts)}
                         </td>
                         <td className="px-3 py-1"><LevelBadge level={r.level} /></td>
-                        <td className="px-3 py-1 overflow-hidden text-slate-600 dark:text-slate-300"><span className="block truncate">{r.newsletter_name ?? '—'}</span></td>
+                        <td className="px-3 py-1 break-words text-slate-600 dark:text-slate-300">{r.newsletter_name ?? '—'}</td>
                         <td className="px-3 py-1 overflow-hidden">
                           {r.campaign_id ? (
                             <Link to={`/campaigns/${r.campaign_id}`} className="block truncate text-slate-500 hover:underline dark:text-slate-400" onClick={(e) => e.stopPropagation()}>
@@ -206,7 +222,7 @@ export default function Logs() {
                         </td>
                       </tr>
                       {isOpen && hasDetail && (
-                        <tr className="border-t border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/40">
+                        <tr className="border-t border-slate-100 bg-slate-50 dark:border-slate-800/50 dark:bg-slate-800/40">
                           <td colSpan={7} className="px-6 py-2">
                             {isTrackerClick ? (
                               <a href={r.detail!} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 dark:text-blue-400 break-all hover:underline">
@@ -238,10 +254,30 @@ export default function Logs() {
 }
 
 
-function Th({ label, tip, className = '' }: { label: string; tip: string; className?: string }) {
+function Th({ label, tip, className = '', width, onResize }: {
+  label: string; tip: string; className?: string; width?: number; onResize?: (w: number) => void;
+}) {
+  function startResize(e: ReactPointerEvent<HTMLDivElement>) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = width ?? 0;
+    const move = (ev: PointerEvent) => onResize!(Math.max(60, startW + ev.clientX - startX));
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  }
   return (
-    <th className={`text-left px-3 py-2 ${className}`}>
+    <th className={`text-left px-3 py-2 ${onResize ? 'relative' : ''} ${className}`} style={width ? { width } : undefined}>
       <Tooltip text={tip}><span>{label}</span></Tooltip>
+      {onResize && (
+        <div
+          onPointerDown={startResize}
+          className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize hover:bg-slate-300 dark:hover:bg-slate-600"
+        />
+      )}
     </th>
   );
 }

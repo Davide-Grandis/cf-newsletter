@@ -220,6 +220,7 @@ async function syncDeliveryEvents(env: Env): Promise<void> {
 
   const events = body.data?.viewer?.zones?.[0]?.emailSendingAdaptive ?? [];
   let processed = 0;
+  const seen = new Set<string>();
 
   if (events.length > 0) {
     await writeLog(env.DB, {
@@ -236,6 +237,20 @@ async function syncDeliveryEvents(env: Env): Promise<void> {
     const toEmail = (rawTo.match(/<([^>]+)>/)?.[1] ?? rawTo).toLowerCase().trim();
     if (!toEmail) continue;
 
+    if (ev.messageId) {
+      const key = `${ev.messageId}|${toEmail}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const logged = await env.DB
+        .prepare(
+          "SELECT 1 FROM logs WHERE source = 'bounce' AND event = 'bounce.event' " +
+          "AND json_extract(detail, '$.messageId') = ? AND json_extract(detail, '$.to') = ? LIMIT 1",
+        )
+        .bind(ev.messageId, rawTo)
+        .first();
+      if (logged) continue;
+    }
+
     const send = await env.DB
       .prepare(
         'SELECT s.campaign_id, s.subscriber_id FROM sends s ' +
@@ -251,7 +266,7 @@ async function syncDeliveryEvents(env: Env): Promise<void> {
         source: 'bounce',
         event: 'bounce.event',
         message: `Skipped (no matching send): ${ev.to}`,
-        detail: { outcome: 'no_send', to: ev.to, datetime: ev.datetime },
+        detail: { outcome: 'no_send', to: ev.to, messageId: ev.messageId, datetime: ev.datetime },
       });
       continue;
     }
@@ -269,7 +284,7 @@ async function syncDeliveryEvents(env: Env): Promise<void> {
         event: 'bounce.event',
         campaignId: send.campaign_id,
         message: `Skipped (already bounced within 25h): ${ev.to}`,
-        detail: { outcome: 'already_bounced', to: ev.to, datetime: ev.datetime },
+        detail: { outcome: 'already_bounced', to: ev.to, messageId: ev.messageId, datetime: ev.datetime },
       });
       continue;
     }
@@ -335,6 +350,7 @@ async function syncDeliveryEvents(env: Env): Promise<void> {
       detail: {
         outcome: 'bounce_recorded',
         to: ev.to,
+        messageId: ev.messageId,
         datetime: ev.datetime,
         classification: bounceType,
         smtpCode: smtpCode ?? null,

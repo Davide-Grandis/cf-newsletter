@@ -1,5 +1,5 @@
 import { EmailMessage } from 'cloudflare:email';
-import { buildEmail, estimateRawSize, formatListId, textToHtml, type AttachmentPart } from '../../../shared/mime';
+import { buildEmail, estimateRawSize, formatListId, senderAddress, textToHtml, type AttachmentPart } from '../../../shared/mime';
 import { getAttachmentBytes } from '../../../shared/attachments';
 import {
   getCampaign,
@@ -331,7 +331,7 @@ async function sendBatch(env: Env, cache: Map<string, CampaignEntry>, campaignId
       const fromAddr = extractAddr(fromHeader);
 
       const raw = buildEmail({
-        from: fromHeader,
+        from: senderAddress(fromHeader, campaign.from_name),
         to: { name: fullName(r.first_name ?? undefined, r.last_name ?? undefined), email: r.email },
         subject: campaign.subject,
         messageId,

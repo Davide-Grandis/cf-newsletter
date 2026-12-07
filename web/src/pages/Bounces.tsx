@@ -77,7 +77,7 @@ export default function Bounces() {
             <table className="w-full min-w-[64rem] text-sm">
               <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
                 <tr>
-                  <Th label="Time" tip="Date and time the bounce was recorded (UTC)" className="whitespace-nowrap" />
+                  <Th label="Time" tip="Date and time the bounce was recorded" className="whitespace-nowrap" />
                   <Th label="Campaign" tip="Campaign the bounced email was part of" className="min-w-[18rem]" />
                   <Th label="Email" tip="Recipient address that bounced" className="min-w-[12rem]" />
                   <Th label="Status" tip="SMTP or enhanced status code returned by the receiving mail server" />

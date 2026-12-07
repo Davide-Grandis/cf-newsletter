@@ -77,6 +77,8 @@ export interface Newsletter {
   inbound_address: string;
   // Optional per-newsletter sender. null => falls back to newsletter@<BASE_DOMAIN>.
   from_address: string | null;
+  // Optional sender display name (RFC 5322 name-addr). null => bare address.
+  from_name?: string | null;
   reply_to_address?: string | null;
   reply_to_author?: 0 | 1;
   mail_merge_enabled?: 0 | 1;
@@ -115,6 +117,8 @@ export interface Campaign {
   bounce_count: number;
   link_mode: 0 | 1;
   created_at: string;
+  // Campaign list only: time of the last send of a finished campaign; null otherwise.
+  completed_at?: string | null;
   attachment_total_bytes?: number;
   sent_by?: string;
   // Campaign detail only: delivery progress. Released = handed to delivery so

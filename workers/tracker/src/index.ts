@@ -1,6 +1,6 @@
 import { EmailMessage } from 'cloudflare:email';
 import { unsubscribeUrl, verifyHmac } from '../../../shared/tracking';
-import { buildEmail, sanitizeDisplayName } from '../../../shared/mime';
+import { buildEmail, sanitizeDisplayName, senderAddress } from '../../../shared/mime';
 import { defaultSender, loadSettings, resolveTrackingBaseUrl, trackingEnabledGlobally } from '../../../shared/settings';
 import { writeLog } from '../../../shared/db';
 import { fullName } from '../../../shared/mail-merge';
@@ -167,6 +167,7 @@ interface NewsletterRow {
   id: string;
   name: string;
   from_address: string | null;
+  from_name: string | null;
   allow_public_signup: number;
   tracking_enabled: number;
   enabled: number;
@@ -179,7 +180,7 @@ async function findSignupNewsletter(env: Env, slug: string): Promise<NewsletterR
   if (!slug) return null;
   const row = await env.DB
     .prepare(
-      'SELECT id, name, from_address, allow_public_signup, tracking_enabled, enabled FROM newsletters WHERE slug = ?',
+      'SELECT id, name, from_address, from_name, allow_public_signup, tracking_enabled, enabled FROM newsletters WHERE slug = ?',
     )
     .bind(slug)
     .first<NewsletterRow>();
@@ -381,7 +382,7 @@ async function notifyAlreadySubscribed(env: Env, cfg: Env, nl: NewsletterRow, em
     `To stop receiving it, unsubscribe here: ${unsubUrl}\n\n` +
     `If you didn't request this, you can safely ignore this email.`;
   const raw = buildEmail({
-    from: fromHeader, to: email, subject: `You're already subscribed to ${nl.name}`, messageId, text, html,
+    from: senderAddress(fromHeader, nl.from_name), to: email, subject: `You're already subscribed to ${nl.name}`, messageId, text, html,
     attachments: [], headers: { 'X-Entity-Ref-ID': messageId },
   });
   await env.SEND_EMAIL.send(new EmailMessage(extractAddr(fromHeader), email, raw));
@@ -492,7 +493,7 @@ async function sendConfirmationEmail(
     `Please confirm you want to receive ${nl.name} at this address by opening:\n${verifyUrl}\n\n` +
     `If you didn't request this, ignore this email — no subscription is created until you confirm.`;
   const raw = buildEmail({
-    from: fromHeader,
+    from: senderAddress(fromHeader, nl.from_name),
     to: { name, email },
     subject,
     messageId,

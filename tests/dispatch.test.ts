@@ -133,6 +133,7 @@ test('a campaign larger than the daily cap continues day after day without retri
   assert.equal(new Set(f.delivered).size, 8, 'Nobody receives the campaign twice');
   const campaign = f.row("SELECT status, sent_count, failed_count, total_recipients FROM campaigns WHERE id = 'c1'");
   assert.deepEqual({ ...campaign }, { status: 'done', sent_count: 8, failed_count: 0, total_recipients: 8 });
+  assert.deepEqual({ ...f.row("SELECT completed_at = (SELECT MAX(sent_at) FROM sends WHERE campaign_id = 'c1') AS is_last_send FROM campaigns WHERE id = 'c1'") }, { is_last_send: 1 }, 'completed_at is the time of the last send');
   await f.drain(true);
   assert.equal(f.queued.length, 0, 'Nothing is scheduled once the backlog is empty');
 });

@@ -70,5 +70,17 @@
     "file": "0012_send_tracked.sql",
     "description": "Record whether each sent email had open and click tracking",
     "checkSql": "SELECT COUNT(*) AS present FROM pragma_table_info('sends') WHERE name = 'tracked'"
+  },
+  {
+    "id": "0013_newsletter_from_name",
+    "file": "0013_newsletter_from_name.sql",
+    "description": "Add an optional sender display name to each newsletter",
+    "checkSql": "SELECT COUNT(*) AS present FROM pragma_table_info('newsletters') WHERE name = 'from_name'"
+  },
+  {
+    "id": "0014_campaign_completed_at",
+    "file": "0014_campaign_completed_at.sql",
+    "description": "Record when each campaign finished sending",
+    "checkSql": "SELECT COUNT(*) AS present FROM pragma_table_info('campaigns') WHERE name = 'completed_at'"
   }
 ]

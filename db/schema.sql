@@ -12,6 +12,9 @@ CREATE TABLE IF NOT EXISTS newsletters (
   -- Optional per-newsletter sender (the outgoing `From:`). NULL falls back to
   -- newsletter@<BASE_DOMAIN>. Must be on the configured sending domain.
   from_address    TEXT,
+  -- Optional display name for the outgoing `From:` (RFC 5322 name-addr, e.g.
+  -- `Acme News <news@domain>`). NULL/empty sends the bare address.
+  from_name       TEXT,
   reply_to_address TEXT,
   reply_to_author INTEGER NOT NULL DEFAULT 0 CHECK (reply_to_author IN (0,1)),
   -- Optional personalized header. Only {{subscriber_name}} is substituted.
@@ -112,7 +115,10 @@ CREATE TABLE IF NOT EXISTS campaigns (
   -- batch is out for delivery, 'scheduled' while the rest waits for a later
   -- day's sending budget or a retry, 'paused' while sending is held after an
   -- account-level send error. Maintained by shared/dispatch.ts; NULL otherwise.
-  delivery_state          TEXT CHECK (delivery_state IN ('sending','scheduled','paused'))
+  delivery_state          TEXT CHECK (delivery_state IN ('sending','scheduled','paused')),
+  -- When the campaign finished sending: the time of its last send. NULL until
+  -- status = 'done'.
+  completed_at            TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_campaigns_newsletter ON campaigns(newsletter_id);
 

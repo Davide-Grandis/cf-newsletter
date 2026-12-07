@@ -16,7 +16,7 @@ export async function getCampaign(db: D1Database, id: string): Promise<CampaignR
     .prepare(
       'SELECT c.id, c.subject, c.html, c.text, c.sent_by, c.status, c.link_mode, ' +
         'c.newsletter_id AS newsletter_id, ' +
-        'n.from_address AS from_address, n.name AS newsletter_name, ' +
+        'n.from_address AS from_address, n.from_name AS from_name, n.name AS newsletter_name, ' +
         'c.reply_to_address AS reply_to_address, n.footer_html AS footer_html, n.footer_text AS footer_text, n.footer_incoming AS footer_incoming, ' +
         'n.mail_merge_enabled, n.mail_merge_incoming, n.mail_merge_html, n.mail_merge_text, ' +
         'n.tracking_enabled AS newsletter_tracking_enabled ' +
@@ -79,7 +79,8 @@ export async function markCampaignCompleteIfDone(
 ): Promise<boolean> {
   const res = await db
     .prepare(
-      "UPDATE campaigns SET status = 'done', delivery_state = NULL " +
+      "UPDATE campaigns SET status = 'done', delivery_state = NULL, " +
+        "completed_at = COALESCE((SELECT MAX(s.sent_at) FROM sends s WHERE s.campaign_id = campaigns.id), datetime('now')) " +
         "WHERE id = ? AND status = 'sending' AND total_recipients > 0 " +
         'AND sent_count + failed_count >= total_recipients',
     )

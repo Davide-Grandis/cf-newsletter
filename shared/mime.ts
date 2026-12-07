@@ -169,6 +169,16 @@ export function parseAddress(value: string): { name: string; email: string } {
   return { name, email: m[2]! };
 }
 
+/**
+ * From address for an outgoing message: the newsletter's sender plus an
+ * optional display name (RFC 5322 name-addr). Without a name the sender is
+ * returned unchanged, so a legacy 'Name <addr>' value keeps working.
+ */
+export function senderAddress(fromHeader: string, fromName: string | null | undefined): Address {
+  const name = sanitizeDisplayName(fromName ?? '');
+  return name ? { name, email: parseAddress(fromHeader).email } : fromHeader;
+}
+
 function renderAddress(a: Address): string {
   const { name, email } = typeof a === 'string' ? parseAddress(a) : { name: a.name ?? '', email: a.email };
   return formatAddress(name, email);
