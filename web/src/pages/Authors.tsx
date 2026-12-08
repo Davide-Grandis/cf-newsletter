@@ -298,11 +298,13 @@ function ApprovalCard({
               A newsletter admin or super admin must confirm each campaign in the console before it is sent.
             </p>
           </div>
-          <Toggle on={approvalOn} busy={disabled} onChange={change} />
+          <div className="flex shrink-0 flex-col items-end">
+            <Toggle on={approvalOn} busy={disabled} onChange={change} />
+            {globalApproval && (
+              <p className="mt-0.5 whitespace-nowrap text-xs italic text-slate-500 dark:text-slate-400">Enabled globally, cannot be disabled</p>
+            )}
+          </div>
         </div>
-        {globalApproval && (
-          <p className="text-right text-xs italic text-slate-500 dark:text-slate-400">Enabled globally, cannot be disabled</p>
-        )}
       </div>
       {hint && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
       {err && <p className="mt-3 text-xs text-red-600">{err}</p>}
