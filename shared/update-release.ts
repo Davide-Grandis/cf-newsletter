@@ -1,6 +1,18 @@
-export const UPDATER_VERSION = '1.1.2';
+export const UPDATER_VERSION = '1.2.0';
 export const PRODUCT_WORKERS = ['ingest', 'consumer', 'tracker', 'bounce', 'cleanup', 'admin'] as const;
 export type ProductWorker = typeof PRODUCT_WORKERS[number];
+
+/**
+ * A resource binding that a release adds to a Worker, copied from the same-named
+ * binding of another product Worker (so it points at the installation's own
+ * queue or bucket). Existing resources only: nothing is created.
+ */
+export interface AddedBinding {
+  worker: ProductWorker;
+  name: string;
+  type: 'queue' | 'r2_bucket';
+  from: { worker: ProductWorker; name: string };
+}
 
 export interface UpdateContract {
   minimumUpdaterVersion: string;
@@ -9,6 +21,8 @@ export interface UpdateContract {
   infrastructure: false;
   compatibilityDate: string;
   compatibilityFlags: string[];
+  /** Bindings to add to existing installations (engine 1.2.0 or later). */
+  bindings?: AddedBinding[];
 }
 
 export interface ReleaseArtifact {
@@ -234,7 +248,17 @@ export function assertUpdateCompatible(artifact: ReleaseArtifact, installed: str
       !/^\d{4}-\d{2}-\d{2}$/.test(contract.compatibilityDate) || !Array.isArray(contract.compatibilityFlags)) {
     throw new Error('This release requires the hosted updater or a newer update engine.');
   }
+  if (contract.bindings !== undefined && (!Array.isArray(contract.bindings) || contract.bindings.some((b) => !isAddedBinding(b)))) {
+    throw new Error('This release declares bindings this update engine cannot apply.');
+  }
   if (compareVersions(contract.minimumUpdaterVersion, engineVersion) > 0) throw new Error('Update the updater engine through the hosted updater first.');
   if (compareVersions(installed, contract.minimumAppVersion) < 0) throw new Error('An intermediate release or manual migration is required.');
   if (compareVersions(artifact.manifest.version, installed) < 0) throw new Error('Refusing to downgrade the installed application.');
+}
+
+function isAddedBinding(value: unknown): value is AddedBinding {
+  const b = value as AddedBinding | null;
+  const worker = (name: unknown) => (PRODUCT_WORKERS as readonly unknown[]).includes(name);
+  return !!b && worker(b.worker) && worker(b.from?.worker) && typeof b.name === 'string' && /^[A-Z][A-Z0-9_]*$/.test(b.name) &&
+    typeof b.from?.name === 'string' && (b.type === 'queue' || b.type === 'r2_bucket');
 }

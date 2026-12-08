@@ -11,7 +11,8 @@ import {
 import { estimateRawSize } from '../../../shared/mime';
 import { writeLog } from '../../../shared/db';
 import { createPendingSends, requestDispatch } from '../../../shared/dispatch';
-import { loadSettings } from '../../../shared/settings';
+import { approvalExpiry, requestSweep, sqlNow } from '../../../shared/approval';
+import { approvalRequired, authorsNotified, loadSettings } from '../../../shared/settings';
 import { verifyAuthorAuthentication } from '../../../shared/sender-auth';
 import type { QueueMessage } from '../../../shared/types';
 
@@ -49,9 +50,9 @@ export default {
       detail: { from: sender, to: recipient },
     });
     const newsletter = await env.DB
-      .prepare('SELECT id, enabled, reply_to_address, reply_to_author FROM newsletters WHERE inbound_address = ? LIMIT 1')
+      .prepare('SELECT id, enabled, reply_to_address, reply_to_author, require_approval, notify_authors FROM newsletters WHERE inbound_address = ? LIMIT 1')
       .bind(recipient)
-      .first<{ id: string; enabled: number; reply_to_address: string | null; reply_to_author: number }>();
+      .first<{ id: string; enabled: number; reply_to_address: string | null; reply_to_author: number; require_approval: number; notify_authors: number }>();
     if (!newsletter) {
       await writeLog(env.DB, {
         level: 'warn',
@@ -186,10 +187,15 @@ export default {
     }
 
     await env.ARCHIVE.put(`campaigns/${campaignId}/raw.eml`, raw);
+    // Whether this campaign waits for a console admin's approval, and whether its
+    // author is notified, is decided once here and stored on the campaign.
+    const needsApproval = approvalRequired(env, newsletter);
+    const notifyAuthor = authorsNotified(env, newsletter);
     await env.DB
       .prepare(
-        'INSERT INTO campaigns (id, newsletter_id, subject, html, text, sent_by, reply_to_address, status, attachment_count, attachment_total_bytes, link_mode) ' +
-          "VALUES (?, ?, ?, ?, ?, ?, ?, 'sending', ?, ?, ?)",
+        'INSERT INTO campaigns (id, newsletter_id, subject, html, text, sent_by, reply_to_address, status, attachment_count, attachment_total_bytes, link_mode, ' +
+          'source_message_id, notify_author, approval_state, approval_requested_at, approval_expires_at) ' +
+          "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
       .bind(
         campaignId,
@@ -199,9 +205,15 @@ export default {
         text,
         from,
         newsletter.reply_to_author ? from : newsletter.reply_to_address,
+        needsApproval ? 'queued' : 'sending',
         inputs.length,
         totalAttBytes,
         linkMode ? 1 : 0,
+        parsed.messageId ?? null,
+        notifyAuthor ? 1 : 0,
+        needsApproval ? 'pending' : null,
+        needsApproval ? sqlNow() : null,
+        needsApproval ? approvalExpiry() : null,
       )
       .run();
     await writeLog(env.DB, {
@@ -248,17 +260,32 @@ export default {
     //    them within the daily budget (shared/dispatch.ts); nothing waits in the
     //    queue. The short delay lets a consumer deployed in the same update
     //    start first, so the dispatch request never reaches an older consumer.
+    //    A campaign awaiting approval gets no sends yet: they are recorded when it is
+    //    approved, so the audience is the subscriber list at that moment.
+    if (needsApproval) {
+      await writeLog(env.DB, {
+        source: 'ingest',
+        event: 'ingest.awaiting_approval',
+        campaignId,
+        newsletterId,
+        message: 'Campaign is waiting for approval in the console',
+        detail: { approvalExpiresAt: approvalExpiry() },
+      });
+      await requestSweep(env.QUEUE, DISPATCH_START_DELAY_S);
+      return;
+    }
     const total = await createPendingSends(env.DB, campaignId, newsletterId);
     if (total > 0) await requestDispatch(env.QUEUE, DISPATCH_START_DELAY_S);
 
     await env.DB
       .prepare(
-        "UPDATE campaigns SET total_recipients = ?, status = CASE WHEN ? = 0 AND status = 'sending' THEN 'done' ELSE status END, " +
+        "UPDATE campaigns SET total_recipients = ?, recipients_at_start = ?, released_at = datetime('now'), status = CASE WHEN ? = 0 AND status = 'sending' THEN 'done' ELSE status END, " +
           "completed_at = CASE WHEN ? = 0 AND status = 'sending' THEN datetime('now') ELSE completed_at END, " +
           "delivery_state = CASE WHEN ? > 0 THEN 'scheduled' END WHERE id = ?",
       )
-      .bind(total, total, total, total, campaignId)
+      .bind(total, total, total, total, total, campaignId)
       .run();
+    if (notifyAuthor) await requestSweep(env.QUEUE, DISPATCH_START_DELAY_S);
     await writeLog(env.DB, {
       source: 'ingest',
       event: 'ingest.queued',

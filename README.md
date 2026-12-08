@@ -24,6 +24,9 @@ independently managed.
   configurable sending warmup and delivery limits.
 - **Retention controls** — automatically remove campaigns and associated data
   after a configurable period.
+- **Campaign workflow** — optional author notifications (start with an estimated
+  completion date, completion with statistics) and optional approval of each
+  campaign in the console before it is sent.
 - **Secure administration** — role-based access for global and per-newsletter
   administrators, with read-only and edit permissions.
 
@@ -88,6 +91,7 @@ See [the update operations guide](docs/updates.md).
 - [`docs/tracking.md`](docs/tracking.md) — open and click tracking.
 - [`docs/subscribe-unsubscribe.md`](docs/subscribe-unsubscribe.md) — signup and unsubscribe flows.
 - [`docs/warmup.md`](docs/warmup.md) — sending warmup and limits.
+- [`docs/campaign-workflow.md`](docs/campaign-workflow.md) — author notifications and campaign approval.
 - [`docs/retention.md`](docs/retention.md) — data retention and cleanup.
 - [`docs/workers.md`](docs/workers.md) — component-level technical details.
 

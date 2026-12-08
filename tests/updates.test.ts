@@ -7,7 +7,7 @@ import {
   finishJob, jobById, UPDATE_SCHEMA, sqlStatements, updateIntentId, UPDATE_INTENT_TTL_MS,
 } from '../shared/update-state';
 import { compareVersions, boundedBytes, validateArtifact, assertUpdateCompatible, type ReleaseArtifact } from '../shared/update-release';
-import { ACTIVATION_POLL, deploymentMetadata, saveCheckpoint } from '../shared/update-engine';
+import { ACTIVATION_POLL, deploymentMetadata, saveCheckpoint, withAddedBindings } from '../shared/update-engine';
 
 ACTIVATION_POLL.delayMs = 1;
 import { Updater, UpdateWorkflow } from '../workers/updater/src/index';
@@ -196,6 +196,41 @@ test('deployment metadata preserves custom vars and internal updater binding but
   assert.ok(!JSON.stringify(metadata).includes('must-not-be-copied'));
   assert.ok(JSON.stringify(metadata).includes('keep-me'));
   assert.ok(JSON.stringify(metadata).includes('Updater'));
+});
+
+const addedBindings = {
+  bindings: [
+    { worker: 'admin', name: 'QUEUE', type: 'queue', from: { worker: 'consumer', name: 'QUEUE' } },
+    { worker: 'consumer', name: 'ASSETS_R2', type: 'r2_bucket', from: { worker: 'admin', name: 'ASSETS_R2' } },
+  ],
+} as never;
+const snapshots = {
+  consumer: { settings: { bindings: [{ type: 'queue', name: 'QUEUE', queue_name: 'cf-newsletter-queue' }, { type: 'send_email', name: 'SEND_EMAIL' }] } },
+  admin: { settings: { bindings: [{ type: 'r2_bucket', name: 'ASSETS_R2', bucket_name: 'admin-bucket', jurisdiction: 'eu' }] } },
+} as never;
+
+test('a release adds the queue and bucket bindings by copying them from the installation\'s own Workers', () => {
+  const snaps = snapshots as Record<string, { settings: { bindings: Array<Record<string, unknown>> } }>;
+  const admin = withAddedBindings(snaps.admin!.settings as never, 'admin', addedBindings, snapshots);
+  assert.deepEqual(admin.bindings.find((b) => b.name === 'QUEUE'), { type: 'queue', name: 'QUEUE', queue_name: 'cf-newsletter-queue' });
+  const consumer = withAddedBindings(snaps.consumer!.settings as never, 'consumer', addedBindings, snapshots);
+  assert.deepEqual(consumer.bindings.find((b) => b.name === 'ASSETS_R2'), { type: 'r2_bucket', name: 'ASSETS_R2', bucket_name: 'admin-bucket', jurisdiction: 'eu' });
+  assert.equal(consumer.bindings.length, 3);
+  assert.equal(withAddedBindings(consumer, 'consumer', addedBindings, snapshots).bindings.length, 3, 'Repeating the step adds nothing');
+  assert.equal(withAddedBindings(snaps.consumer!.settings as never, 'ingest', addedBindings, snapshots).bindings.length, 2, 'Other Workers are untouched');
+  assert.throws(() => withAddedBindings(snaps.admin!.settings as never, 'admin', addedBindings, {} as never), /missing/);
+});
+
+test('a release that adds bindings needs a newer updater engine, and malformed binding declarations are refused', () => {
+  const release = artifact();
+  const withBindings = (bindings: unknown) => ({ ...release, manifest: { ...release.manifest, update: { ...release.manifest.update!, bindings } } }) as ReleaseArtifact;
+  assert.doesNotThrow(() => assertUpdateCompatible(withBindings(addedBindings.bindings), '2.4.0'));
+  assert.throws(() => assertUpdateCompatible(withBindings([{ worker: 'admin', name: 'queue', type: 'queue', from: { worker: 'consumer', name: 'QUEUE' } }]), '2.4.0'), /cannot apply/);
+  assert.throws(() => assertUpdateCompatible(withBindings([{ worker: 'nope', name: 'QUEUE', type: 'queue', from: { worker: 'consumer', name: 'QUEUE' } }]), '2.4.0'), /cannot apply/);
+  const needsNewEngine = withBindings(addedBindings.bindings);
+  needsNewEngine.manifest.update!.minimumUpdaterVersion = '1.2.0';
+  assert.throws(() => assertUpdateCompatible(needsNewEngine, '2.4.0', '1.1.2'), /updater engine/i);
+  assert.doesNotThrow(() => assertUpdateCompatible(needsNewEngine, '2.4.0', '1.2.0'));
 });
 
 // Mirrors what the hosted installer stores after Cloudflare OAuth: the console never supplies a credential.

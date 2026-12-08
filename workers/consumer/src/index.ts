@@ -55,6 +55,9 @@ import {
   type WarmupState,
 } from '../../../shared/warmup';
 import { fetchAccountSendingQuota } from '../../../shared/quota';
+import { isSweepMessage, scheduleSweep, sweepReceived } from '../../../shared/approval';
+import { runSweep } from '../../../shared/notifications';
+import { notificationReserve } from '../../../shared/estimate-db';
 import { defaultSender, loadSettings, resolveTrackingBaseUrl, trackingEnabledGlobally } from '../../../shared/settings';
 
 export interface Env {
@@ -85,6 +88,9 @@ export interface Env {
   // daily cap falls back to the hardwired default.
   ACCESS_ACCOUNT_ID?: string;
   CF_READ_API_TOKEN?: string;
+  // The branding bucket, for the logo in notification emails. Absent on
+  // installations that have not bound it yet (the built-in logo is used).
+  ASSETS_R2?: R2Bucket;
 }
 
 type CampaignEntry = { campaign: NonNullable<Awaited<ReturnType<typeof getCampaign>>>; parts: AttachmentPart[]; allAtts: Awaited<ReturnType<typeof getCampaignAttachments>> };
@@ -108,6 +114,8 @@ export default {
         if (isDispatchMessage(body)) {
           await tickReceived(env.DB, body.at);
           runDispatch = true;
+        } else if (isSweepMessage(body)) {
+          await sweepReceived(env.DB, body.at);
         } else if (isSendMessage(body)) {
           await sendBatch(env, cache, body.campaignId, body.batchId);
           runDispatch = true;
@@ -138,6 +146,23 @@ export default {
         });
         msg.retry();
       }
+    }
+
+    // Notifications and approvals: released campaigns are then dispatched.
+    try {
+      const swept = await runSweep({
+        db: env.DB, env, assets: env.ASSETS_R2, send: (from, to, raw) => env.SEND_EMAIL.send(new EmailMessage(from, to, raw)),
+      });
+      if (swept.releasedWithRecipients > 0) runDispatch = true;
+      if (swept.nextWakeMs !== null) await scheduleSweep(env, swept.nextWakeMs);
+    } catch (err) {
+      console.error('sweep error', err);
+      await writeLog(env.DB, {
+        level: 'error', source: 'consumer', event: 'consumer.sweep_error',
+        message: `Notification sweep failed - retrying in 5 minutes: ${(err as Error).message}`,
+        detail: { error: (err as Error).message },
+      });
+      await scheduleSweep(env, Date.now() + 5 * 60_000).catch(console.error);
     }
 
     if (runDispatch) {
@@ -183,7 +208,8 @@ async function dispatchWithinBudget(env: Env): Promise<void> {
 
   const warmupDailyCap = appliedDailyCap(state.day, cfg);
   const sentToday = await countSentSince(env.DB, dayStartSql(now));
-  const effectiveDailyCap = Math.min(warmupDailyCap, dailyCap);
+  // Notification emails are not counted in `sends`: keep a small reserve while any author can be notified.
+  const effectiveDailyCap = Math.max(0, Math.min(warmupDailyCap, dailyCap) - await notificationReserve(env.DB, env));
   const result = await dispatch(env, {
     capacity: Math.max(0, effectiveDailyCap - sentToday),
     batchSize: Number(env.BATCH_SIZE) || 100,

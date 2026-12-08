@@ -1,4 +1,4 @@
-import { PRODUCT_WORKERS, assertUpdateCompatible, compareVersions, type ProductWorker, type ReleaseArtifact } from './update-release';
+import { PRODUCT_WORKERS, assertUpdateCompatible, compareVersions, type AddedBinding, type ProductWorker, type ReleaseArtifact, type UpdateContract } from './update-release';
 import { jobById, updateEvent, type Query } from './update-state';
 
 export const CF_API = 'https://api.cloudflare.com/client/v4';
@@ -83,7 +83,37 @@ export async function captureWorkers(token: string, account: string, database: s
     settings.bindings = settings.bindings.map((binding) => binding.type === 'secret_text' ? { name: binding.name, type: binding.type } : binding);
     snapshots[worker] = { settings, previousVersion: await activeVersion(token, account, name) };
   }
+  for (const added of artifact.manifest.update?.bindings ?? []) {
+    if (!snapshots[added.worker]?.settings.bindings.some((binding) => binding.name === added.name) && !donorBinding(added, snapshots)) {
+      throw new Error(`cf-newsletter-${added.worker} has no ${added.name} binding and cf-newsletter-${added.from.worker} has no ${added.from.name} binding to copy it from. No resources were changed.`);
+    }
+  }
   return snapshots as Record<ProductWorker, Snapshot>;
+}
+
+function donorBinding(added: AddedBinding, snapshots: Partial<Record<ProductWorker, Pick<Snapshot, 'settings'>>>): Binding | undefined {
+  return snapshots[added.from.worker]?.settings.bindings.find((binding) => binding.name === added.from.name && binding.type === added.type);
+}
+
+/**
+ * The Worker's settings plus the bindings the release adds to it, each copied
+ * from the donor Worker's binding (same queue or bucket). Bindings the Worker
+ * already has are left alone, so the step is safe to repeat.
+ */
+export function withAddedBindings(
+  settings: Settings,
+  worker: ProductWorker,
+  contract: Pick<UpdateContract, 'bindings'> | undefined,
+  snapshots: Partial<Record<ProductWorker, Pick<Snapshot, 'settings'>>>,
+): Settings {
+  const bindings = [...settings.bindings];
+  for (const added of contract?.bindings ?? []) {
+    if (added.worker !== worker || bindings.some((binding) => binding.name === added.name)) continue;
+    const donor = donorBinding(added, snapshots);
+    if (!donor) throw new Error(`Cannot add ${added.name} to cf-newsletter-${worker}: the ${added.from.name} binding of cf-newsletter-${added.from.worker} is missing.`);
+    bindings.push({ ...donor, name: added.name });
+  }
+  return { ...settings, bindings };
 }
 
 export async function uploadAssets(token: string, account: string, artifact: ReleaseArtifact): Promise<string> {
@@ -199,7 +229,10 @@ export async function deployUpdateWorker(query: Query, id: string, token: string
   } else {
     if (currentVersion !== snapshot.previousVersion) throw new Error('Deployment changed after preflight. Inspect it before recovery.');
     if (worker === 'admin' && !checkpoint.assetsJwt) checkpoint.assetsJwt = await uploadAssets(token, account, artifact);
-    snapshot.deployedVersion = await deployProductWorker(token, account, worker, artifact, snapshot.settings, publishedAt, snapshot.previousVersion, worker === 'admin' ? checkpoint.assetsJwt : undefined);
+    const settings = withAddedBindings(snapshot.settings, worker, artifact.manifest.update, checkpoint.workers ?? {});
+    const added = settings.bindings.length - snapshot.settings.bindings.length;
+    if (added > 0) await updateEvent(query, id, 'deploying', `Adding ${added} resource binding(s) to cf-newsletter-${worker}.`);
+    snapshot.deployedVersion = await deployProductWorker(token, account, worker, artifact, settings, publishedAt, snapshot.previousVersion, worker === 'admin' ? checkpoint.assetsJwt : undefined);
   }
   await saveCheckpoint(query, id, checkpoint);
 }
@@ -214,6 +247,9 @@ export async function verifyUpdate(query: Query, id: string, token: string, acco
     const snapshot = checkpoint.workers?.[worker];
     const active = await activeVersion(token, account, `cf-newsletter-${worker}`);
     if (!snapshot || !matchesRelease) throw new Error(`Verification failed for cf-newsletter-${worker}.`);
+    for (const added of artifact.manifest.update?.bindings ?? []) {
+      if (added.worker === worker && !settings.bindings.some((binding) => binding.name === added.name)) throw new Error(`Verification failed for cf-newsletter-${worker}: the ${added.name} binding is missing.`);
+    }
     if (active !== snapshot.deployedVersion) {
       if (!staleRecord(snapshot, active, matchesRelease)) throw new Error(`Verification failed for cf-newsletter-${worker}.`);
       snapshot.deployedVersion = active;

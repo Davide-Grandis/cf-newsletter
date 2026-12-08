@@ -47,6 +47,18 @@ and its own subscribers and authors.
 - **Signup** — enable a hosted **public subscribe page** for the newsletter and
   get its URL and an embed snippet. See *Public signup* below.
 
+## Campaign approval and author notifications
+
+On a newsletter's **Authors** tab, **Require approval before sending** holds every
+campaign emailed to that newsletter until a super admin or an admin with edit
+permission approves it in the console. Waiting campaigns appear in a banner, as a
+count next to **Campaigns** and with an **Awaiting approval** status; open one to
+review its content, then **Approve and send** or **Reject**. Unapproved campaigns
+expire after 7 days. Requiring approval also emails the author when the campaign
+starts (with an estimated completion date) and when it is complete (with
+statistics). A super admin can require approval for all newsletters, or turn on
+author notifications alone, in **Settings -> Email ingestion**.
+
 ## Mail merge
 
 Open a newsletter's **Mail Merge** tab (before **Footer**) and click **Edit**.

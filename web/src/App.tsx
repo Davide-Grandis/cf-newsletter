@@ -13,6 +13,7 @@ import Logs from './pages/Logs';
 import Settings from './pages/Settings';
 import Help from './pages/Help';
 import { UpdateNotice } from './pages/Updates';
+import { ApprovalNotice, usePendingApprovals } from './pages/ApprovalPanel';
 import type { Identity } from './auth';
 
 export default function App() {
@@ -60,6 +61,7 @@ function Layout() {
   const navigate = useNavigate();
   const display = me.data?.name?.trim() || me.data?.email || null;
   const navLinks = navItems(me.data);
+  const pendingApprovals = usePendingApprovals().data?.count ?? 0;
   const [open, setOpen] = useState(true);
   // One-time dismissal of the "finish login setup" prompt for this session.
   const [setupDismissed, setSetupDismissed] = useState(false);
@@ -105,6 +107,7 @@ function Layout() {
   return (
     <div className="h-screen flex flex-col">
       <UpdateNotice />
+      <ApprovalNotice />
       {needsSetup && (
         <SetupRequiredModal
           missingAccess={missingAccess}
@@ -178,6 +181,9 @@ function Layout() {
             {navLinks.map((item) => (
               <NavLink key={item.to} to={item.to} end={item.end} className={navCls}>
                 {item.label}
+                {item.to === '/campaigns' && pendingApprovals > 0 && (
+                  <span className="ml-2 inline-flex min-w-5 items-center justify-center rounded-full bg-orange-500 px-1.5 text-xs font-semibold text-white" title="Campaigns waiting for approval">{pendingApprovals}</span>
+                )}
               </NavLink>
             ))}
           </nav>

@@ -204,12 +204,12 @@ export async function dispatch(deps: DispatchDeps, budget: DispatchBudget, now =
     const messages: Array<{ kind: 'send'; campaignId: string; batchId: string }> = [];
     let claimed = 0;
     while (remaining > 0 && messages.length < MAX_BATCHES_PER_RUN) {
-      // Oldest campaign first.
+      // Oldest campaign first (by release time: an approved campaign queues up when it is approved).
       const next = await db
         .prepare(
           'SELECT s.campaign_id FROM sends s JOIN campaigns c ON c.id = s.campaign_id ' +
             "WHERE s.status = 'pending' AND s.batch_id IS NULL AND (s.next_attempt_at IS NULL OR s.next_attempt_at <= ?) " +
-            "AND c.status = 'sending' ORDER BY c.created_at, c.id LIMIT 1",
+            "AND c.status = 'sending' ORDER BY COALESCE(c.released_at, c.created_at), c.id LIMIT 1",
         )
         .bind(nowSql)
         .first<{ campaign_id: string }>();

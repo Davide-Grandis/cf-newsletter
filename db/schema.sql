@@ -36,6 +36,12 @@ CREATE TABLE IF NOT EXISTS newsletters (
   -- Per-newsletter switch: the public subscribe page only works when this is 1.
   allow_public_signup INTEGER NOT NULL DEFAULT 0,
   tracking_enabled INTEGER NOT NULL DEFAULT 0 CHECK (tracking_enabled IN (0,1)),
+  -- Campaign workflow. require_approval: campaigns wait for a console admin's
+  -- confirmation before sending (also enforced for every newsletter by the
+  -- global CAMPAIGN_APPROVAL_REQUIRED setting). notify_authors is written
+  -- together with it: enabling approval also enables author notifications.
+  require_approval INTEGER NOT NULL DEFAULT 0 CHECK (require_approval IN (0,1)),
+  notify_authors   INTEGER NOT NULL DEFAULT 0 CHECK (notify_authors IN (0,1)),
   enabled         INTEGER NOT NULL DEFAULT 1,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -118,9 +124,37 @@ CREATE TABLE IF NOT EXISTS campaigns (
   delivery_state          TEXT CHECK (delivery_state IN ('sending','scheduled','paused')),
   -- When the campaign finished sending: the time of its last send. NULL until
   -- status = 'done'.
-  completed_at            TEXT
+  completed_at            TEXT,
+  -- Recipients when the campaign was created (total_recipients shrinks as
+  -- subscribers leave before delivery), and the author's Message-ID for threading.
+  recipients_at_start     INTEGER,
+  source_message_id       TEXT,
+  -- Author notifications, decided once at ingest. start_notified_at: the
+  -- "started" email was sent. complete_notify_at: when the "completed" email is
+  -- due (3 hours after completion, so bounces have arrived); complete_notified_at:
+  -- it was sent.
+  notify_author           INTEGER NOT NULL DEFAULT 0 CHECK (notify_author IN (0,1)),
+  start_notified_at       TEXT,
+  complete_notify_at      TEXT,
+  complete_notified_at    TEXT,
+  -- When the dispatcher may start sending (approval time for approved
+  -- campaigns); the dispatcher serves campaigns in this order.
+  released_at             TEXT,
+  -- Approval workflow (NULL when approval was not required). 'pending' waits for
+  -- a console admin; 'approved' is decided but not yet released by the consumer;
+  -- 'released' is sending/sent; 'rejected' and 'expired' never send. Campaigns
+  -- awaiting approval have status 'queued' and no sends rows.
+  approval_state          TEXT CHECK (approval_state IN ('pending','approved','released','rejected','expired')),
+  approval_requested_at   TEXT,
+  approval_expires_at     TEXT,
+  approval_decided_by     TEXT,
+  approval_decided_at     TEXT,
+  approval_note           TEXT,
+  approval_notified_at    TEXT,
+  approval_outcome_notified_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_campaigns_newsletter ON campaigns(newsletter_id);
+CREATE INDEX IF NOT EXISTS idx_campaigns_approval ON campaigns(approval_state) WHERE approval_state IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS attachments (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -174,7 +208,9 @@ CREATE TABLE IF NOT EXISTS dispatch_state (
   next_tick_at INTEGER,
   locked_until INTEGER,
   paused_until INTEGER,
-  pause_reason TEXT
+  pause_reason TEXT,
+  -- When the single scheduled notification/approval sweep message is due (ms).
+  next_sweep_at INTEGER
 );
 INSERT OR IGNORE INTO dispatch_state (id) VALUES (1);
 

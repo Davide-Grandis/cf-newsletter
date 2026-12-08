@@ -4,6 +4,9 @@
 export type QueueMessage =
   | { kind: 'dispatch'; at?: number }
   | { kind: 'send'; campaignId: string; batchId: string }
+  // Run the notification and approval sweep (shared/notifications.ts); `at` is
+  // the scheduled time of a delayed sweep. Without it, a sweep as soon as possible.
+  | { kind: 'sweep'; at?: number }
   | { kind?: undefined; campaignId: string; batch: Recipient[] };
 
 export interface Recipient {

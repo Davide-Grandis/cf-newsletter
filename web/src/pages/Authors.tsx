@@ -1,19 +1,31 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api, fetchApi, Author } from '../api';
+import { api, fetchApi, Author, type Newsletter } from '../api';
+import { Toggle } from './Newsletters';
 import { fmtDate } from '../utils/date';
 import { Tooltip } from '../components/Tooltip';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 
 type ImportResult = { added: number; duplicated: number };
 
+export interface ApprovalProps {
+  newsletter: Newsletter;
+  // Global switches: approval forced for every newsletter / notifications on everywhere.
+  globalApproval: boolean;
+  globalNotifications: boolean;
+  onToggle: (require: boolean) => Promise<unknown>;
+  saving: boolean;
+}
+
 export default function Authors({
   newsletterId,
   canEdit = true,
+  approval,
 }: {
   newsletterId: string;
   // Read-only admins can view the allow-list but not add/remove authors.
   canEdit?: boolean;
+  approval?: ApprovalProps;
 }) {
   const qc = useQueryClient();
   const base = `/api/newsletters/${newsletterId}/authors`;
@@ -93,6 +105,7 @@ export default function Authors({
 
   return (
     <div className="space-y-6">
+      {approval && <ApprovalCard {...approval} canEdit={canEdit} authorCount={list.data?.items.length ?? approval.newsletter.author_count ?? 0} />}
       <div className="flex items-center gap-2">
         <div>
           <h2 className="text-base font-medium">Authorized authors</h2>
@@ -246,6 +259,61 @@ export default function Authors({
           if (toRemove) remove.mutate(toRemove, { onSettled: () => setToRemove(null) });
         }}
       />
+    </div>
+  );
+}
+
+// Campaign workflow for this newsletter. Requiring approval also notifies the
+// authors; both rows are locked (and shown on) while a super admin requires
+// approval for every newsletter, and greyed out while there are no authors.
+function ApprovalCard({
+  newsletter, globalApproval, globalNotifications, onToggle, saving, canEdit, authorCount,
+}: ApprovalProps & { canEdit: boolean; authorCount: number }) {
+  const [err, setErr] = useState<string | null>(null);
+  const approvalOn = globalApproval || newsletter.require_approval === 1;
+  const notifyOn = approvalOn || newsletter.notify_authors === 1 || globalNotifications;
+  const noAuthors = authorCount === 0;
+  const disabled = !canEdit || globalApproval || noAuthors || saving;
+  const hint = globalApproval
+    ? 'Required for all newsletters by a super admin.'
+    : noAuthors
+      ? 'Add at least one author to configure approval.'
+      : !canEdit
+        ? 'Only admins with edit permission can change this.'
+        : null;
+  const change = async (next: boolean) => {
+    setErr(null);
+    try {
+      await onToggle(next);
+    } catch (e) {
+      setErr((e as Error).message);
+    }
+  };
+  return (
+    <div className={`rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 ${noAuthors ? 'opacity-60' : ''}`}>
+      <h2 className="text-base font-medium">Campaign approval</h2>
+      <div className="mt-3 space-y-3">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium">Require approval before sending</div>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              A newsletter admin or super admin must confirm each campaign in the console before it is sent.
+            </p>
+          </div>
+          <Toggle on={approvalOn} busy={disabled} onChange={change} />
+        </div>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="text-sm font-medium">Author notifications</div>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Authors are emailed when their campaign starts and when it is complete. Turned on together with approval.
+            </p>
+          </div>
+          <Toggle on={notifyOn} busy onChange={() => {}} />
+        </div>
+      </div>
+      {hint && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
+      {err && <p className="mt-3 text-xs text-red-600">{err}</p>}
     </div>
   );
 }

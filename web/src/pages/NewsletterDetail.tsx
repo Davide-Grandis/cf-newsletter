@@ -52,7 +52,7 @@ export default function NewsletterDetail() {
     mutationFn: (
       body: Partial<
         Pick<Newsletter, 'name' | 'inbound_address' | 'from_address' | 'from_name' | 'reply_to_address' | 'footer_html' | 'footer_text' | 'slug'>
-      > & Partial<MailMergeUpdate> & { enabled?: boolean; allow_public_signup?: boolean; reply_to_author?: boolean; tracking_enabled?: boolean; footer_incoming?: boolean },
+      > & Partial<MailMergeUpdate> & { enabled?: boolean; allow_public_signup?: boolean; reply_to_author?: boolean; tracking_enabled?: boolean; footer_incoming?: boolean; require_approval?: boolean },
     ) => api<{ routing_warning?: string }>(`/api/newsletters/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: async (res) => {
       setWarn(res.routing_warning ?? null);
@@ -212,7 +212,17 @@ export default function NewsletterDetail() {
         {tab === 'subscribers' ? (
           <Subscribers newsletterId={id} canEdit={canEdit} />
         ) : tab === 'authors' ? (
-          <Authors newsletterId={id} canEdit={canEdit} />
+          <Authors
+            newsletterId={id}
+            canEdit={canEdit}
+            approval={{
+              newsletter: n,
+              globalApproval: me.data?.approval_required ?? false,
+              globalNotifications: me.data?.author_notifications ?? false,
+              onToggle: (require) => patch.mutateAsync({ require_approval: require }),
+              saving: patch.isPending,
+            }}
+          />
         ) : tab === 'mail-merge' ? (
           <MailMergeEditor n={n} canEdit={canEdit} onSave={saveMailMerge} saving={patch.isPending} />
         ) : tab === 'footer' ? (

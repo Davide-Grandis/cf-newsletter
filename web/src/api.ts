@@ -96,6 +96,9 @@ export interface Newsletter {
   // switch that enables the public signup page. slug may be null on legacy rows.
   slug?: string | null;
   allow_public_signup?: 0 | 1;
+  // Campaign workflow: approval before sending, and (coupled to it) author notifications.
+  require_approval?: 0 | 1;
+  notify_authors?: 0 | 1;
   enabled: 0 | 1;
   created_at: string;
   subscriber_count?: number;
@@ -134,6 +137,13 @@ export interface Campaign {
   // Campaign detail only: unique subscribers who opened / clicked.
   unique_opens?: number;
   unique_clicks?: number;
+  // Approval workflow (null when approval was not required for the campaign).
+  approval_state?: 'pending' | 'approved' | 'released' | 'rejected' | 'expired' | null;
+  approval_requested_at?: string | null;
+  approval_expires_at?: string | null;
+  approval_decided_by?: string | null;
+  approval_decided_at?: string | null;
+  approval_note?: string | null;
 }
 
 export interface CampaignDetail {
@@ -146,6 +156,8 @@ export interface CampaignDetail {
     size: number;
     disposition: 'attachment' | 'inline';
   }>;
+  // Present while the campaign waits for approval.
+  approval?: { recipients: number; estimate: { completionDate: string | null; today: boolean; days: Array<{ date: string; emails: number }>; capToday: number; warmupDay: number | null } } | null;
 }
 
 export interface Send {

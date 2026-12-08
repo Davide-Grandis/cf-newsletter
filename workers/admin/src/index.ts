@@ -23,14 +23,20 @@ import {
   dayStartSql,
   type WarmupState,
 } from '../../../shared/warmup';
-import { buildEmail, sanitizeDisplayName, senderAddress, type AttachmentPart } from '../../../shared/mime';
+import { buildEmail, sanitizeDisplayName, senderAddress, textToHtml, type AttachmentPart } from '../../../shared/mime';
+import { estimateForCampaign } from '../../../shared/estimate-db';
+import { requestSweep } from '../../../shared/approval';
 import { consoleAccessEmail } from './access-email';
 import { verifiedAccessRequest } from './access-jwt';
 import { sanitizeFooterHtml } from '../../../shared/footer';
 import { sanitizeMailMergeHtml, MAIL_MERGE_HTML_MAX, MAIL_MERGE_TEXT_MAX } from '../../../shared/mail-merge';
 import {
+  approvalRequired,
+  approvalRequiredGlobally,
+  authorsNotified,
   consoleSender,
   defaultSender,
+  notificationsEnabledGlobally,
   INSTALLER_LOCKED_SETTINGS,
   loadSettings,
   readStoredSettings,
@@ -40,7 +46,8 @@ import {
   SETTINGS_DEFAULTS,
   isSettingKey,
 } from '../../../shared/settings';
-import { countSentSince, computeDemand, loadWarmupState } from '../../../shared/db';
+import { countSentSince, computeDemand, loadWarmupState, writeLog } from '../../../shared/db';
+import type { QueueMessage } from '../../../shared/types';
 
 export interface Env {
   UPDATER?: Service<Updater>;
@@ -82,14 +89,21 @@ export interface Env {
   // Used to email a newly added console user a heads-up. Best-effort: if the
   // binding or sender is missing, user creation still succeeds with a warning.
   SEND_EMAIL?: SendEmail; // Cloudflare Email Sending binding
+  // Producer for the queue the consumer reads: wakes the consumer after an
+  // approval decision. Absent on installations not yet updated to bind it.
+  QUEUE?: Queue<QueueMessage>;
+  AUTHOR_NOTIFICATIONS_ENABLED?: string; // 'true' | 'false' (settings toggle)
+  CAMPAIGN_APPROVAL_REQUIRED?: string; // 'true' | 'false' (settings toggle)
 }
 
 // Displayed campaign status: an in-progress campaign (status 'sending', which
 // can last days, see shared/dispatch.ts) shows its delivery_state: 'sending'
 // while a batch is out for delivery, 'scheduled' while the rest waits for a
 // later day's budget or a retry, 'paused' after an account-level send error.
+// A campaign held for approval shows its approval state instead.
 const CAMPAIGN_STATUS_SQL =
-  "CASE WHEN c.status = 'sending' AND c.delivery_state IS NOT NULL THEN c.delivery_state ELSE c.status END";
+  "CASE WHEN c.approval_state IN ('pending','approved','rejected','expired') THEN c.approval_state " +
+  "WHEN c.status = 'sending' AND c.delivery_state IS NOT NULL THEN c.delivery_state ELSE c.status END";
 
 const BRANDING_LOGO_KEY = 'branding/logo';
 const MAX_BRANDING_LOGO_BYTES = 256 * 1024;
@@ -181,6 +195,8 @@ export default {
         no_access: Boolean(email) && !auth,
         allow_admin_newsletter_crud: cfg.ALLOW_ADMIN_NEWSLETTER_CRUD === 'true',
         tracking_enabled: trackingEnabledGlobally(cfg),
+        approval_required: approvalRequiredGlobally(cfg),
+        author_notifications: notificationsEnabledGlobally(cfg),
         // Non-sensitive deployment values the SPA needs even for admins (who
         // cannot read the super_admin-only /api/settings): the sending domain
         // and the default sender, used by the newsletter create/edit forms.
@@ -246,6 +262,8 @@ const NUMERIC_SETTINGS = new Set<string>([
 const BOOLEAN_SETTINGS = new Set<string>([
   'TRACKING_ENABLED',
   'ALLOW_ADMIN_NEWSLETTER_CRUD',
+  'AUTHOR_NOTIFICATIONS_ENABLED',
+  'CAMPAIGN_APPROVAL_REQUIRED',
 ]);
 
 // Returns an error message if `val` is invalid for `key`, else null.
@@ -673,8 +691,22 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       }
       toSet.push([key, val]);
     }
+    // Requiring approval also enables author notifications: the pair is saved
+    // together, and notifications cannot be turned off while approval is on.
+    if ('CAMPAIGN_APPROVAL_REQUIRED' in updates || 'AUTHOR_NOTIFICATIONS_ENABLED' in updates) {
+      const approvalNext = 'CAMPAIGN_APPROVAL_REQUIRED' in updates
+        ? updates.CAMPAIGN_APPROVAL_REQUIRED === 'true'
+        : approvalRequiredGlobally(env);
+      if (approvalNext) {
+        if (updates.AUTHOR_NOTIFICATIONS_ENABLED === 'false' || updates.AUTHOR_NOTIFICATIONS_ENABLED === null) {
+          errors.AUTHOR_NOTIFICATIONS_ENABLED = 'cannot be turned off while campaign approval is required';
+        } else if (!toSet.some(([k, v]) => k === 'AUTHOR_NOTIFICATIONS_ENABLED' && v === 'true')) {
+          toSet.push(['AUTHOR_NOTIFICATIONS_ENABLED', 'true']);
+        }
+      }
+    }
     if (Object.keys(errors).length > 0) {
-      return Response.json({ error: 'validation failed', errors }, { status: 400 });
+      return Response.json({ error: 'validation failed', errors }, { status: errors.AUTHOR_NOTIFICATIONS_ENABLED ? 409 : 400 });
     }
 
     const stmts: D1PreparedStatement[] = [];
@@ -1011,7 +1043,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     const [page, counts, filteredCount] = await Promise.all([
       env.DB
         .prepare(
-          `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.slug, n.allow_public_signup, n.enabled, n.created_at, ` +
+          `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.slug, n.allow_public_signup, n.require_approval, n.notify_authors, n.enabled, n.created_at, ` +
             `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id) AS subscriber_count, ` +
             `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND s.status='active') AS active_count, ` +
             `(SELECT COUNT(*) FROM authors a WHERE a.newsletter_id = n.id) AS author_count ` +
@@ -1268,7 +1300,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
         const row = await env.DB
           .prepare(
             `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.reply_to_address, n.reply_to_author, n.footer_html, n.footer_text, n.footer_incoming, ` +
-              `n.mail_merge_enabled, n.mail_merge_incoming, n.mail_merge_html, n.mail_merge_text, n.slug, n.allow_public_signup, n.tracking_enabled, n.enabled, n.created_at, ` +
+              `n.mail_merge_enabled, n.mail_merge_incoming, n.mail_merge_html, n.mail_merge_text, n.slug, n.allow_public_signup, n.tracking_enabled, n.require_approval, n.notify_authors, n.enabled, n.created_at, ` +
               `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id) AS subscriber_count, ` +
               `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND s.status='active') AS active_count, ` +
               `(SELECT COUNT(*) FROM authors a WHERE a.newsletter_id = n.id) AS author_count, ` +
@@ -1297,6 +1329,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           mail_merge_text?: unknown;
           slug?: string;
           allow_public_signup?: boolean;
+          require_approval?: unknown;
           tracking_enabled?: unknown;
           footer_incoming?: unknown;
         }>();
@@ -1458,6 +1491,21 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           }
           sets.push('tracking_enabled = ?');
           binds.push(body.tracking_enabled ? 1 : 0);
+        }
+        if ('require_approval' in body) {
+          if (typeof body.require_approval !== 'boolean') {
+            return Response.json({ error: 'require_approval must be a boolean' }, { status: 400 });
+          }
+          if (!body.require_approval && approvalRequiredGlobally(env)) {
+            return Response.json({ error: 'Approval is required for all newsletters by a super admin.' }, { status: 409 });
+          }
+          if (body.require_approval) {
+            const authors = await env.DB.prepare('SELECT COUNT(*) AS n FROM authors WHERE newsletter_id = ?').bind(nid).first<{ n: number }>();
+            if (!authors?.n) return Response.json({ error: 'Add at least one author before requiring approval.' }, { status: 409 });
+          }
+          // Requiring approval also notifies the newsletter's authors; the pair is written together.
+          sets.push('require_approval = ?', 'notify_authors = ?');
+          binds.push(body.require_approval ? 1 : 0, body.require_approval ? 1 : 0);
         }
         if (sets.length === 0) return Response.json({ error: 'no fields' }, { status: 400 });
         // Capture the current address + enabled state before the update so we
@@ -1965,6 +2013,28 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     }
   }
 
+  // -------- campaigns awaiting approval --------
+
+  // What the console's approval notice shows: campaigns waiting for the signed-in
+  // user's decision. Only users who can approve (super admins and edit-capable
+  // admins, for their newsletters) see any.
+  if (m === 'GET' && p === '/api/approvals/pending') {
+    if (!canEdit || (!isSuper && auth.newsletterIds.length === 0)) return Response.json({ count: 0, items: [] });
+    const scope = isSuper ? '' : ` AND c.newsletter_id IN (${inPlaceholders(auth.newsletterIds.length)})`;
+    const binds = isSuper ? [] : auth.newsletterIds;
+    const [list, count] = await Promise.all([
+      env.DB
+        .prepare(
+          "SELECT c.id, c.subject, c.newsletter_id, n.name AS newsletter_name, c.sent_by, c.approval_requested_at, c.approval_expires_at " +
+            `FROM campaigns c LEFT JOIN newsletters n ON n.id = c.newsletter_id WHERE c.approval_state = 'pending'${scope} ORDER BY c.approval_requested_at, c.id LIMIT 5`,
+        )
+        .bind(...binds)
+        .all(),
+      env.DB.prepare(`SELECT COUNT(*) AS n FROM campaigns c WHERE c.approval_state = 'pending'${scope}`).bind(...binds).first<{ n: number }>(),
+    ]);
+    return Response.json({ count: count?.n ?? 0, items: list.results ?? [] }, { headers: { 'cache-control': 'no-store' } });
+  }
+
   // -------- campaigns --------
 
   if (m === 'GET' && p === '/api/campaigns') {
@@ -1981,6 +2051,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     }
     const conds: string[] = [];
     const binds: unknown[] = [];
+    if (url.searchParams.get('approval') === 'pending') conds.push("c.approval_state = 'pending'");
     if (newsletterId) {
       conds.push('c.newsletter_id = ?');
       binds.push(newsletterId);
@@ -1995,7 +2066,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           `SELECT c.id, c.newsletter_id, n.name AS newsletter_name, c.subject, ${CAMPAIGN_STATUS_SQL} AS status, c.delivery_state, ` +
             `c.total_recipients, c.sent_count, c.failed_count, ` +
             `c.attachment_count, c.link_mode, c.created_at, ` +
-            `c.completed_at, ` +
+            `c.completed_at, c.approval_state, c.approval_expires_at, ` +
             `(SELECT COUNT(*) FROM sends s WHERE s.campaign_id = c.id AND s.status = 'bounced') AS bounce_count ` +
             `FROM campaigns c LEFT JOIN newsletters n ON n.id = c.newsletter_id ` +
             `${where} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`,
@@ -2016,7 +2087,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     });
   }
 
-  const campMatch = /^\/api\/campaigns\/([^/]+)(?:\/(timeseries|sends|links))?$/.exec(p);
+  const campMatch = /^\/api\/campaigns\/([^/]+)(?:\/(timeseries|sends|links|preview|approve|reject))?$/.exec(p);
   if (campMatch) {
     const id = campMatch[1];
     const sub = campMatch[2];
@@ -2042,6 +2113,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           `SELECT c.id, c.newsletter_id, n.name AS newsletter_name, c.subject, ${CAMPAIGN_STATUS_SQL} AS status, c.delivery_state, ` +
             'c.total_recipients, c.sent_count, c.failed_count, ' +
             'c.attachment_count, c.attachment_total_bytes, c.link_mode, c.sent_by, c.created_at, ' +
+            'c.approval_state, c.approval_requested_at, c.approval_expires_at, c.approval_decided_by, c.approval_decided_at, c.approval_note, c.notify_author, c.released_at, ' +
             // Delivery progress (shared/dispatch.ts): recipients released by the
             // dispatcher so far (sent, failed, bounced or in a batch being sent),
             // and those still waiting for a later day's budget or a retry.
@@ -2084,7 +2156,91 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
         )
         .bind(id)
         .all();
-      return Response.json({ campaign, events: events.results ?? [], attachments: attachments.results ?? [] });
+      // A campaign awaiting approval shows who would receive it and when it would finish.
+      let approval: unknown = null;
+      if (campaign.approval_state === 'pending') {
+        const recipients = (await env.DB
+          .prepare("SELECT COUNT(*) AS n FROM subscribers WHERE newsletter_id = ? AND status = 'active' AND confirm_token IS NULL")
+          .bind(campaign.newsletter_id)
+          .first<{ n: number }>())?.n ?? 0;
+        approval = { recipients, estimate: await estimateForCampaign(env.DB, env, { recipients }) };
+      }
+      return Response.json({ campaign, events: events.results ?? [], attachments: attachments.results ?? [], approval });
+    }
+
+    // The campaign as the approver reviews it. The content is the author's:
+    // the console renders it in a sandboxed iframe with a restrictive policy;
+    // inline images are embedded here, remote images are never loaded.
+    if (m === 'GET' && sub === 'preview') {
+      const row = await env.DB.prepare('SELECT html, text FROM campaigns WHERE id = ?').bind(id).first<{ html: string | null; text: string | null }>();
+      if (!row) return Response.json({ error: 'not found' }, { status: 404 });
+      let html = (row.html?.trim() ? row.html : textToHtml(row.text ?? '')).slice(0, 1_000_000);
+      const inline = await env.DB
+        .prepare("SELECT r2_key, content_id, content_type, size FROM attachments WHERE campaign_id = ? AND disposition = 'inline' AND content_id IS NOT NULL")
+        .bind(id)
+        .all<{ r2_key: string; content_id: string; content_type: string; size: number }>();
+      for (const a of inline.results ?? []) {
+        if (!/^image\/(png|jpeg|gif|webp)$/.test(a.content_type) || a.size > 1_048_576 || !html.includes(`cid:${a.content_id}`)) continue;
+        const obj = await env.ARCHIVE.get(a.r2_key);
+        if (!obj) continue;
+        const bytes = new Uint8Array(await obj.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+        html = html.split(`cid:${a.content_id}`).join(`data:${a.content_type};base64,${btoa(bin)}`);
+      }
+      return Response.json({ html, text: (row.text ?? '').slice(0, 200_000) });
+    }
+
+    // Approving or rejecting a campaign records the decision; the consumer then
+    // releases the campaign (shared/approval.ts). Only requests from the console itself.
+    if (m === 'POST' && (sub === 'approve' || sub === 'reject')) {
+      if (req.headers.get('origin') !== url.origin || req.headers.get('x-requested-with') !== 'XMLHttpRequest') {
+        return Response.json({ error: 'Approval requests must originate from this console.' }, { status: 403 });
+      }
+      const camp = await env.DB
+        .prepare('SELECT c.approval_state, c.approval_expires_at, c.newsletter_id, n.enabled FROM campaigns c LEFT JOIN newsletters n ON n.id = c.newsletter_id WHERE c.id = ?')
+        .bind(id)
+        .first<{ approval_state: string | null; approval_expires_at: string | null; newsletter_id: string; enabled: number | null }>();
+      if (!camp) return Response.json({ error: 'not found' }, { status: 404 });
+      const wake = async () => { if (env.QUEUE) await requestSweep(env.QUEUE); };
+      if (sub === 'approve') {
+        if (!env.QUEUE) return Response.json({ error: 'Approvals need the queue binding, which this installation does not have yet. Update the application first.' }, { status: 503 });
+        // Approving again re-sends the wake-up (e.g. when a release was lost).
+        if (camp.approval_state === 'approved') {
+          await wake();
+          return Response.json({ ok: true, state: 'approved' });
+        }
+        if (camp.enabled === 0) return Response.json({ error: 'The newsletter is disabled. Enable it before approving.' }, { status: 409 });
+        const res = await env.DB
+          .prepare(
+            "UPDATE campaigns SET approval_state = 'approved', approval_decided_by = ?, approval_decided_at = datetime('now') " +
+              "WHERE id = ? AND approval_state = 'pending' AND approval_expires_at > datetime('now')",
+          )
+          .bind(email, id)
+          .run();
+        if (!res.meta?.changes) return Response.json({ error: `This campaign can no longer be approved (${camp.approval_state ?? 'no approval required'}).` }, { status: 409 });
+        try {
+          await wake();
+        } catch (err) {
+          await env.DB.prepare("UPDATE campaigns SET approval_state = 'pending', approval_decided_by = NULL, approval_decided_at = NULL WHERE id = ? AND approval_state = 'approved'").bind(id).run();
+          return Response.json({ error: `Could not start the campaign: ${(err as Error).message}. Try again.` }, { status: 502 });
+        }
+        await writeLog(env.DB, { source: 'admin', event: 'admin.campaign_approved', campaignId: id, newsletterId: camp.newsletter_id, message: `Campaign approved by ${email}`, detail: { by: email } });
+        return Response.json({ ok: true, state: 'approved' });
+      }
+      const body = await req.json<{ note?: unknown }>().catch(() => ({} as { note?: unknown }));
+      const note = typeof body.note === 'string' ? body.note.trim().slice(0, 500) : '';
+      const res = await env.DB
+        .prepare(
+          "UPDATE campaigns SET approval_state = 'rejected', status = 'failed', approval_decided_by = ?, approval_decided_at = datetime('now'), approval_note = ? " +
+            "WHERE id = ? AND approval_state = 'pending'",
+        )
+        .bind(email, note || null, id)
+        .run();
+      if (!res.meta?.changes) return Response.json({ error: `This campaign can no longer be rejected (${camp.approval_state ?? 'no approval required'}).` }, { status: 409 });
+      await writeLog(env.DB, { source: 'admin', event: 'admin.campaign_rejected', campaignId: id, newsletterId: camp.newsletter_id, message: `Campaign rejected by ${email}`, detail: { by: email, note } });
+      await wake().catch(() => {});
+      return Response.json({ ok: true, state: 'rejected' });
     }
 
     if (m === 'GET' && sub === 'timeseries') {

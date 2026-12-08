@@ -10,6 +10,7 @@ import { RefreshIcon } from './Dashboard';
 import { useIdentity } from '../auth';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { fmtDate } from '../utils/date';
+import { ApprovalPanel } from './ApprovalPanel';
 
 export default function CampaignDetail() {
   const { id = '' } = useParams();
@@ -91,6 +92,20 @@ export default function CampaignDetail() {
         onCancel={() => setConfirmDelete(false)}
       />
 
+      {detail.data?.campaign.approval_state === 'pending' && (
+        <ApprovalPanel
+          campaignId={id}
+          newsletterId={detail.data.campaign.newsletter_id ?? ''}
+          author={detail.data.campaign.sent_by ?? ''}
+          expiresAt={detail.data.campaign.approval_expires_at ?? ''}
+          info={detail.data.approval ?? null}
+        />
+      )}
+      {detail.data?.campaign.approval_state === 'rejected' && (
+        <p className="text-sm text-slate-600 dark:text-slate-300">
+          Declined by {detail.data.campaign.approval_decided_by}{detail.data.campaign.approval_note ? `: ${detail.data.campaign.approval_note}` : '.'}
+        </p>
+      )}
       {detail.data && (
         <>
           <StatRow title="Delivery">

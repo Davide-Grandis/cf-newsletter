@@ -109,3 +109,13 @@ artifact from GitHub and checks it against the SHA-256 digest. If the installer
 lookup fails, the updater falls back to anonymous GitHub, and the error shows
 GitHub's message and rate-limit reset time. An optional read-only GITHUB_TOKEN
 secret on the updater still makes it call GitHub directly with that token.
+
+## Releases that add bindings
+
+A release can declare bindings to add (`update.bindings` in its manifest), each
+copied from the same-named binding of another product Worker, so it points at the
+installation's own queue or bucket; nothing is created. Updater engine 1.2.0
+applies them, checks the donor bindings before changing anything, and verifies
+afterwards that they are present. Earlier engines refuse such a release until the
+updater engine itself is updated. Rolling back restores each Worker's previous
+bindings.

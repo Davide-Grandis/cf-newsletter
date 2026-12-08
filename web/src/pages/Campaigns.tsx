@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useState } from 'react';
 import { api, Campaign, Page } from '../api';
 import { fmtDate } from '../utils/date';
@@ -15,12 +15,14 @@ const TABLE_WIDTH = `max(${FIXED_COLS_PX}px, calc(${FIXED_COLS_PX}px + 0.7 * (10
 
 export default function Campaigns() {
   const [page, setPage] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const pendingOnly = params.get('approval') === 'pending';
   const { data, isLoading, isFetching, refetch } = useQuery({
-    queryKey: ['campaigns', page],
+    queryKey: ['campaigns', page, pendingOnly],
     placeholderData: keepPreviousData,
     refetchInterval: 60_000,
     queryFn: () =>
-      api<Page<Campaign>>(`/api/campaigns?limit=${PAGE_SIZE}&cursor=${page * PAGE_SIZE}`),
+      api<Page<Campaign>>(`/api/campaigns?limit=${PAGE_SIZE}&cursor=${page * PAGE_SIZE}${pendingOnly ? '&approval=pending' : ''}`),
   });
 
   return (
@@ -37,6 +39,12 @@ export default function Campaigns() {
           Refresh
         </button>
       </div>
+      {pendingOnly && (
+        <div className="flex items-center gap-3 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          Showing campaigns awaiting approval.
+          <button type="button" onClick={() => { setPage(0); setParams({}); }} className="underline underline-offset-2">Show all campaigns</button>
+        </div>
+      )}
       {isLoading ? (
         <div className="text-sm text-slate-500 dark:text-slate-400">Loading…</div>
       ) : (
@@ -124,7 +132,7 @@ function Th({ align = 'left', label, hint, tip, className = '' }: {
 // for delivery, `scheduled` while the rest waits for a later day's sending
 // budget (or a retry), `paused` while sending is held after a Cloudflare
 // sending limit or account error.
-export const ACTIVE_CAMPAIGN_STATUSES = ['sending', 'scheduled', 'paused'];
+export const ACTIVE_CAMPAIGN_STATUSES = ['sending', 'scheduled', 'paused', 'approved'];
 
 // Coloured badge for a campaign's lifecycle status. Campaigns actually sending
 // get an animated pulse so they stand out at a glance.
@@ -136,7 +144,12 @@ export function CampaignStatus({ status, large }: { status: string; large?: bool
     paused: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
     done: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300',
     failed: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+    pending: 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300',
+    approved: 'bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-300',
+    rejected: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
+    expired: 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300',
   };
+  const label: Record<string, string> = { pending: 'awaiting approval', approved: 'approved', rejected: 'declined' };
   const running = status === 'sending';
   return (
     <span
@@ -145,7 +158,7 @@ export function CampaignStatus({ status, large }: { status: string; large?: bool
       }`}
     >
       {running && <span className="h-1.5 w-1.5 rounded-full bg-blue-500 animate-pulse" />}
-      {status}
+      {label[status] ?? status}
     </span>
   );
 }

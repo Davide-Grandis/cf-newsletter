@@ -40,6 +40,8 @@ interface FieldMeta {
   hideOverride?: boolean;
   // When set to another setting key, the Edit button is disabled when that key's effective value is 'false'.
   enabledBy?: string;
+  // Boolean fields: shown on and locked while this other setting's effective value is 'true'.
+  lockedBy?: string;
 }
 
 interface Section {
@@ -107,6 +109,15 @@ const TABS: Tab[] = [
     id: 'attachments',
     label: 'Email ingestion',
     sections: [
+  {
+    title: 'Campaign workflow',
+    description:
+      'Optional controls for what happens when an author emails a campaign. Both are off by default.',
+    fields: [
+      { key: 'AUTHOR_NOTIFICATIONS_ENABLED', label: 'Notify authors', help: 'Email the author when their campaign starts, with an estimated completion date, and about 3 hours after it finishes, with its statistics. Always on while approval is required.', type: 'boolean', hideKey: true, hideSource: true, lockedBy: 'CAMPAIGN_APPROVAL_REQUIRED' },
+      { key: 'CAMPAIGN_APPROVAL_REQUIRED', label: 'Require approval for all campaigns', help: 'A newsletter admin or super admin must confirm each campaign in the console before it is sent. Applies to every newsletter, which can no longer turn it off, and enables author notifications.', type: 'boolean', hideKey: true, hideSource: true },
+    ],
+  },
   {
     title: 'Max message size',
     description: 'Fan-out and message-size guards used by the ingest and consumer workers.',
@@ -539,7 +550,7 @@ export default function Settings() {
                   <div className={f.type === 'boolean' ? 'sm:col-span-2 min-w-0' : 'min-w-0'}>
                     {f.type === 'boolean' ? (
                       <div className="flex items-center justify-end gap-3">
-                        {!f.readOnly && s && s.source === 'db' && (
+                        {!f.readOnly && !(f.lockedBy && effective(f.lockedBy) === 'true') && s && s.source === 'db' && (
                           <button
                             type="button"
                             onClick={() => resetField(f.key)}
@@ -551,8 +562,8 @@ export default function Settings() {
                           </button>
                         )}
                         <Toggle
-                          checked={shownValue === 'true'}
-                          disabled={save.isPending || editKey !== null}
+                          checked={shownValue === 'true' || (!!f.lockedBy && effective(f.lockedBy) === 'true')}
+                          disabled={save.isPending || editKey !== null || (!!f.lockedBy && effective(f.lockedBy) === 'true')}
                           onChange={(next) => save.mutate({ [f.key]: next ? 'true' : 'false' })}
                         />
                         {s && !f.hideSource && (!f.hideOverride || s.source === 'default') && <SourceBadge source={s.source} editing={false} />}
