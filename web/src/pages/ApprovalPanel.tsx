@@ -116,7 +116,7 @@ export function ApprovalPanel({
     <section className="rounded-lg border border-orange-200 bg-orange-50 p-4 dark:border-orange-900 dark:bg-orange-950/40">
       <h2 className="text-base font-semibold text-orange-900 dark:text-orange-100">
         This campaign is waiting for approval{' '}
-        <span className="text-sm font-normal">(Sent by <strong className="font-semibold">{author}</strong>, expires on {fmtDate(expiresAt)})</span>
+        <span className="text-sm font-normal">(sent by <strong className="font-semibold">{author}</strong>, expires on {fmtDate(expiresAt)})</span>
       </h2>
       <div className="mt-3">
         {preview.isLoading ? (
