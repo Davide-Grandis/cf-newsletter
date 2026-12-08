@@ -9,7 +9,7 @@ import { RefreshIcon } from './Dashboard';
 
 // Every column except Subject has a fixed width. Subject takes what is left of a
 // table that is 30% narrower than the page: table = fixed + 0.7 * (page - fixed).
-const COL_WIDTHS = [150, 100, 110, 80, 80, 90, 150, 150];
+const COL_WIDTHS = [150, 130, 110, 64, 70, 86, 150, 150];
 const FIXED_COLS_PX = COL_WIDTHS.reduce((a, b) => a + b, 0);
 const TABLE_WIDTH = `max(${FIXED_COLS_PX}px, calc(${FIXED_COLS_PX}px + 0.7 * (100% - ${FIXED_COLS_PX}px)))`;
 
