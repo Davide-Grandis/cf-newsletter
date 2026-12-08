@@ -112,10 +112,10 @@ const TABS: Tab[] = [
   {
     title: 'Campaign workflow',
     description:
-      'Optional controls for what happens when an author emails a campaign. Both are off by default.',
+      'Optional controls for what happens when an author starts a campaign. Both are off by default.',
     fields: [
-      { key: 'AUTHOR_NOTIFICATIONS_ENABLED', label: 'Notify authors', help: 'Email the author when their campaign starts, with an estimated completion date, and about 3 hours after it finishes, with its statistics. Always on while approval is required.', type: 'boolean', hideKey: true, hideSource: true, lockedBy: 'CAMPAIGN_APPROVAL_REQUIRED' },
-      { key: 'CAMPAIGN_APPROVAL_REQUIRED', label: 'Require approval for all campaigns', help: 'A newsletter admin or super admin must confirm each campaign in the console before it is sent. Applies to every newsletter, which can no longer turn it off, and enables author notifications.', type: 'boolean', hideKey: true, hideSource: true },
+      { key: 'AUTHOR_NOTIFICATIONS_ENABLED', label: 'Notify authors', help: 'Email notification back to the author at the start and completion of the campaign.', type: 'boolean', hideKey: true, hideSource: true, lockedBy: 'CAMPAIGN_APPROVAL_REQUIRED' },
+      { key: 'CAMPAIGN_APPROVAL_REQUIRED', label: 'Require approval for all campaigns', help: 'A newsletter admin or super admin must confirm each campaign in the console before it is started.', type: 'boolean', hideKey: true, hideSource: true },
     ],
   },
   {
