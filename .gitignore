@@ -18,6 +18,9 @@ db/migrations/
 # Local Google Doc stubs
 docs/*.gdoc
 
+# Local documentation PDFs (e.g. email samples) are never committed
+*.pdf
+
 # Deployment-specific worker configs and Wrangler templates stay in private tooling.
 workers/*/wrangler.toml
 workers/*/wrangler.jsonc
