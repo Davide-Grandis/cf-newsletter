@@ -163,7 +163,8 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
       .prepare("SELECT COUNT(*) AS n FROM subscribers WHERE newsletter_id = ? AND status = 'active' AND confirm_token IS NULL")
       .bind(c.newsletter_id).first<{ n: number }>())?.n ?? 0;
     const estimate = await estimateForCampaign(db, deps.env, { recipients, now });
-    const out = await deliver(author(c), (logoCid) => awaitingApprovalEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, recipients, estimate, expiresAt: c.approval_expires_at ?? '' }), c, c.created_at, threading(c));
+    const url = await authorLink(c);
+    const out = await deliver(author(c), (logoCid) => awaitingApprovalEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, consoleUrl: url, recipients, estimate, expiresAt: c.approval_expires_at ?? '' }), c, c.created_at, threading(c));
     if (out === 'retry') await unclaim(c.id, 'approval_notified_at');
   }
 

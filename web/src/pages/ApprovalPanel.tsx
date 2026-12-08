@@ -124,7 +124,7 @@ export function ApprovalPanel({
         ) : (
           <iframe title="Campaign preview" sandbox="" srcDoc={srcDoc} className="h-96 w-full rounded border border-slate-200 bg-white dark:border-slate-700" />
         )}
-        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+        <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
           <div className="text-left text-xs text-slate-500 dark:text-slate-400">
             Preview (remote images and scripts are not loaded)
             {!canDecide && <div className="mt-1">Only admins with edit permission can decide.</div>}

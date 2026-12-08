@@ -100,3 +100,13 @@ test('the completion email reports delivery and, only when tracking is on, engag
 test('the built-in notification logo is the console favicon', () => {
   assert.equal(DEFAULT_LOGO_BASE64, readFileSync(resolve(root, 'web/public/favicon.png')).toString('base64'));
 });
+
+test('the approval email to the author has a right-aligned badge, a centred review button and a short expiry date', () => {
+  const m = awaitingApprovalEmail({ ...info, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' });
+  assert.match(m.html, /text-align:right[^>]*><span[^>]*>APPROVAL NEEDED/);
+  assert.match(m.html, /Your campaign requires approval/);
+  assert.match(m.html, /align="center"[^>]*>.*Review and approve/s);
+  assert.ok(m.html.includes('Dec 15, 2026') && !/Tue|Wed/.test(m.html.slice(m.html.indexOf('approval expires') - 200, m.html.indexOf('approval expires'))));
+  assert.ok(!/was received|For security|Review the content/.test(m.html + m.text));
+  assert.ok(!awaitingApprovalEmail({ ...info, consoleUrl: undefined, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' }).html.includes('Review and approve'));
+});

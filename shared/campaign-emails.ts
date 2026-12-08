@@ -30,6 +30,12 @@ export function fmtDate(value: string): string {
   return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+/** 'YYYY-MM-DD' or SQLite UTC text -> 'Dec 15, 2026'. */
+export function fmtShortDate(value: string): string {
+  const d = new Date(value.length <= 10 ? `${value}T00:00:00Z` : `${value.replace(' ', 'T')}Z`);
+  return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
+}
+
 /** SQLite UTC text -> 'Tue 9 Dec 2026, 14:05 UTC'. */
 export function fmtDateTime(value: string): string {
   const d = new Date(`${value.replace(' ', 'T')}Z`);
@@ -50,7 +56,7 @@ interface Layout {
   preheader: string;
   accent: string;
   logoCid?: string;
-  badge?: { label: string; bg: string; fg: string };
+  badge?: { label: string; bg: string; fg: string; align?: 'right' };
   title: string;
   body: string;
   footer: string;
@@ -61,7 +67,7 @@ function layout(l: Layout): string {
     ? `<img src="cid:${esc(l.logoCid)}" width="40" height="40" alt="" style="display:block;width:40px;height:40px;border:0;object-fit:contain">`
     : '';
   const badge = l.badge
-    ? `<p style="margin:0 0 12px"><span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;background:${l.badge.bg};color:${l.badge.fg}">${esc(l.badge.label)}</span></p>`
+    ? `<p style="margin:0 0 12px${l.badge.align === 'right' ? ';text-align:right' : ''}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;background:${l.badge.bg};color:${l.badge.fg}">${esc(l.badge.label)}</span></p>`
     : '';
   return (
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -121,9 +127,9 @@ function heading(value: string): string {
   return `<h2 class="t1" style="margin:24px 0 8px;font-size:15px;line-height:22px;color:#0f172a;text-transform:uppercase;letter-spacing:.05em">${esc(value)}</h2>`;
 }
 
-function button(url: string, label: string, color = ACCENT): string {
+function button(url: string, label: string, color = ACCENT, center = false): string {
   return (
-    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 8px"><tr>` +
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${center ? ' align="center"' : ''} style="margin:8px ${center ? 'auto' : '0'} 8px"><tr>` +
     `<td bgcolor="${color}" style="border-radius:6px"><a href="${esc(url)}" style="display:inline-block;padding:10px 22px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:6px">${esc(label)}</a></td></tr></table>`
   );
 }
@@ -211,23 +217,25 @@ export function startedEmail(i: CampaignInfo & { recipients: number; estimate: E
 
 export function awaitingApprovalEmail(i: CampaignInfo & { recipients: number; estimate: Estimate; expiresAt: string }): RenderedEmail {
   const subject = `Awaiting approval: ${i.subject}`;
+  const expires = fmtShortDate(i.expiresAt);
   const body =
-    para(`Your campaign ${strong(i.subject)} for ${strong(i.newsletterName)} was received. ${esc('It will not be sent until a console administrator approves it.')}`) +
     stats([
       { value: num(i.recipients), label: 'recipients if approved now' },
-      { value: fmtDate(i.expiresAt), label: 'approval expires', color: AMBER },
+      { value: expires, label: 'approval expires', color: AMBER },
     ]) +
     para('If it is approved now, this is the estimate for the completion:') +
     estimateBlock(i.estimate, true) +
-    para('An administrator will review it in the console. You will be told when the campaign starts, or if it is declined or expires.');
+    (i.consoleUrl ? `<div style="text-align:center">${button(i.consoleUrl, 'Review and approve', ACCENT, true)}</div>` : '') +
+    para('You will be told when the campaign starts, or if it is declined or expires.', i.consoleUrl ? 'margin-top:16px' : '');
   const text =
-    `Your campaign "${i.subject}" for ${i.newsletterName} was received and will not be sent until a console administrator approves it.\n\n` +
-    `Recipients if approved now: ${num(i.recipients)}\nApproval expires: ${fmtDate(i.expiresAt)}\n\n${estimateBlock(i.estimate, false)}\n` +
-    `An administrator will review it in the console. You will be told when the campaign starts, or if it is declined or expires.\n\n${NO_REPLY}\n`;
+    `Your campaign "${i.subject}" for ${i.newsletterName} requires approval and will not be sent until a console administrator approves it.\n\n` +
+    `Recipients if approved now: ${num(i.recipients)}\nApproval expires: ${expires}\n\n${estimateBlock(i.estimate, false)}\n` +
+    (i.consoleUrl ? `Review and approve: ${i.consoleUrl}\n\n` : '') +
+    `You will be told when the campaign starts, or if it is declined or expires.\n\n${NO_REPLY}\n`;
   return {
     subject, text,
-    html: layout({ subject, preheader: `Waiting for an administrator to approve it. Expires ${fmtDate(i.expiresAt)}.`, accent: AMBER, logoCid: i.logoCid,
-      badge: { label: 'AWAITING APPROVAL', bg: '#fef3c7', fg: '#92400e' }, title: 'Your campaign is waiting for approval', body, footer: NO_REPLY }),
+    html: layout({ subject, preheader: `Waiting for an administrator to approve it. Expires ${expires}.`, accent: AMBER, logoCid: i.logoCid,
+      badge: { label: 'APPROVAL NEEDED', bg: '#fef3c7', fg: '#92400e', align: 'right' }, title: 'Your campaign requires approval', body, footer: NO_REPLY }),
   };
 }
 
