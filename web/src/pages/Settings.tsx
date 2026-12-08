@@ -535,7 +535,7 @@ export default function Settings() {
               return (
                 <Fragment key={f.key}>
                 <div
-                  className="px-4 py-3 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_6rem] gap-2 sm:gap-4 items-start"
+                  className={`px-4 py-3 grid grid-cols-1 ${f.type === 'boolean' ? 'sm:grid-cols-[minmax(0,1fr)_auto]' : 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_6rem]'} gap-2 sm:gap-4 items-start`}
                 >
                   <div className="min-w-0">
                     <label htmlFor={f.key} className="text-sm font-medium flex items-center gap-2 flex-wrap">
@@ -547,7 +547,7 @@ export default function Settings() {
                     )}
                   </div>
 
-                  <div className={f.type === 'boolean' ? 'sm:col-span-2 min-w-0' : 'min-w-0'}>
+                  <div className="min-w-0">
                     {f.type === 'boolean' ? (
                       <div className="flex items-center justify-end gap-3">
                         {!f.readOnly && !(f.lockedBy && effective(f.lockedBy) === 'true') && s && s.source === 'db' && (
