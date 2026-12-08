@@ -116,35 +116,36 @@ export function ApprovalPanel({
     <section className="rounded-lg border border-orange-200 bg-orange-50 p-4 dark:border-orange-900 dark:bg-orange-950/40">
       <h2 className="text-base font-semibold text-orange-900 dark:text-orange-100">
         This campaign is waiting for approval{' '}
-        <span className="font-normal">(Expires on {fmtDate(expiresAt)})</span>
+        <span className="text-sm font-normal">(Sent by <strong className="font-semibold">{author}</strong>, expires on {fmtDate(expiresAt)})</span>
       </h2>
-      <p className="mt-1 text-sm text-orange-900/80 dark:text-orange-100/80">
-        Sent by <strong>{author}</strong>
-      </p>
       <div className="mt-3">
         {preview.isLoading ? (
           <div className="text-sm text-slate-500">Loading preview…</div>
         ) : (
           <iframe title="Campaign preview" sandbox="" srcDoc={srcDoc} className="h-96 w-full rounded border border-slate-200 bg-white dark:border-slate-700" />
         )}
-        <div className="mt-1 text-left text-xs text-slate-500 dark:text-slate-400">Preview (remote images and scripts are not loaded)</div>
+        <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
+          <div className="text-left text-xs text-slate-500 dark:text-slate-400">
+            Preview (remote images and scripts are not loaded)
+            {!canDecide && <div className="mt-1">Only admins with edit permission can decide.</div>}
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              disabled={!canDecide || decide.isPending}
+              onClick={() => setConfirm('reject')}
+              className="rounded border border-red-300 bg-white px-4 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-400"
+            >Reject</button>
+            <button
+              type="button"
+              disabled={!canDecide || decide.isPending}
+              onClick={() => setConfirm('approve')}
+              className="rounded bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
+            >Approve and send</button>
+          </div>
+        </div>
       </div>
       {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
-      <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
-        {!canDecide && <span className="text-xs text-slate-500">Only admins with edit permission can decide.</span>}
-        <button
-          type="button"
-          disabled={!canDecide || decide.isPending}
-          onClick={() => setConfirm('approve')}
-          className="rounded bg-emerald-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
-        >Approve and send</button>
-        <button
-          type="button"
-          disabled={!canDecide || decide.isPending}
-          onClick={() => setConfirm('reject')}
-          className="rounded border border-red-300 bg-white px-4 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-400"
-        >Reject</button>
-      </div>
       <ConfirmDialog
         open={confirm === 'approve'}
         title="Approve campaign"
