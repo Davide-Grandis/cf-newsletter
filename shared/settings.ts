@@ -47,11 +47,8 @@ export const SETTING_KEYS = [
   'DEFAULT_FOOTER_HTML',
   'DEFAULT_FOOTER_TEXT',
   // -- Campaign workflow --
-  // Email the author when a campaign starts and, 3 hours after it finishes,
-  // with its statistics. Always on while approval is required.
-  'AUTHOR_NOTIFICATIONS_ENABLED',
-  // Require a console admin's confirmation before any campaign is sent. Applies
-  // to every newsletter and forces AUTHOR_NOTIFICATIONS_ENABLED on.
+  // Require a console admin's confirmation before any campaign is started.
+  // Applies to every newsletter, which can no longer turn it off.
   'CAMPAIGN_APPROVAL_REQUIRED',
   // -- Tracking --
   'TRACKING_ENABLED',
@@ -137,7 +134,6 @@ export const SETTINGS_DEFAULTS: Record<SettingKey, string> = {
     '--\n' +
     'You are receiving this email because you subscribed to {{newsletter_name}}.\n' +
     'Unsubscribe: {{unsubscribe_url}}',
-  AUTHOR_NOTIFICATIONS_ENABLED: 'false',
   CAMPAIGN_APPROVAL_REQUIRED: 'false',
   TRACKING_ENABLED: 'false',
   TURNSTILE_ENABLED: 'false',
@@ -244,19 +240,9 @@ export function approvalRequiredGlobally(env: object): boolean {
   return (env as { CAMPAIGN_APPROVAL_REQUIRED?: string }).CAMPAIGN_APPROVAL_REQUIRED === 'true';
 }
 
-/** Global author-notification switch (default off); on whenever approval is required globally. */
-export function notificationsEnabledGlobally(env: object): boolean {
-  return (env as { AUTHOR_NOTIFICATIONS_ENABLED?: string }).AUTHOR_NOTIFICATIONS_ENABLED === 'true' || approvalRequiredGlobally(env);
-}
-
 /** Whether campaigns of a newsletter need approval: the global switch or the newsletter's own. */
 export function approvalRequired(env: object, newsletter: { require_approval?: number | null }): boolean {
   return approvalRequiredGlobally(env) || newsletter.require_approval === 1;
-}
-
-/** Whether a newsletter's authors are notified: global switch, or the newsletter's approval-coupled flag. */
-export function authorsNotified(env: object, newsletter: { require_approval?: number | null; notify_authors?: number | null }): boolean {
-  return notificationsEnabledGlobally(env) || newsletter.notify_authors === 1 || approvalRequired(env, newsletter);
 }
 
 /** The global open/click tracking switch; anything but an explicit 'false' counts as on, default off. */

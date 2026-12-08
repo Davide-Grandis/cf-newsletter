@@ -40,8 +40,6 @@ interface FieldMeta {
   hideOverride?: boolean;
   // When set to another setting key, the Edit button is disabled when that key's effective value is 'false'.
   enabledBy?: string;
-  // Boolean fields: shown on and locked while this other setting's effective value is 'true'.
-  lockedBy?: string;
 }
 
 interface Section {
@@ -112,9 +110,8 @@ const TABS: Tab[] = [
   {
     title: 'Campaign workflow',
     description:
-      'Optional controls for what happens when an author starts a campaign. Both are off by default.',
+      'Optional control for what happens when an author starts a campaign. Off by default.',
     fields: [
-      { key: 'AUTHOR_NOTIFICATIONS_ENABLED', label: 'Notify authors', help: 'Email notification back to the author at the start and completion of the campaign.', type: 'boolean', hideKey: true, hideSource: true, lockedBy: 'CAMPAIGN_APPROVAL_REQUIRED' },
       { key: 'CAMPAIGN_APPROVAL_REQUIRED', label: 'Require approval for all campaigns', help: 'A newsletter admin or super admin must confirm each campaign in the console before it is started.', type: 'boolean', hideKey: true, hideSource: true },
     ],
   },
@@ -550,7 +547,7 @@ export default function Settings() {
                   <div className="min-w-0">
                     {f.type === 'boolean' ? (
                       <div className="flex items-center justify-end gap-3">
-                        {!f.readOnly && !(f.lockedBy && effective(f.lockedBy) === 'true') && s && s.source === 'db' && (
+                        {!f.readOnly && s && s.source === 'db' && (
                           <button
                             type="button"
                             onClick={() => resetField(f.key)}
@@ -562,8 +559,8 @@ export default function Settings() {
                           </button>
                         )}
                         <Toggle
-                          checked={shownValue === 'true' || (!!f.lockedBy && effective(f.lockedBy) === 'true')}
-                          disabled={save.isPending || editKey !== null || (!!f.lockedBy && effective(f.lockedBy) === 'true')}
+                          checked={shownValue === 'true'}
+                          disabled={save.isPending || editKey !== null}
                           onChange={(next) => save.mutate({ [f.key]: next ? 'true' : 'false' })}
                         />
                         {s && !f.hideSource && (!f.hideOverride || s.source === 'default') && <SourceBadge source={s.source} editing={false} />}

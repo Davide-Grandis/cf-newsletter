@@ -54,10 +54,10 @@ campaign emailed to that newsletter until a super admin or an admin with edit
 permission approves it in the console. Waiting campaigns appear in a banner, as a
 count next to **Campaigns** and with an **Awaiting approval** status; open one to
 review its content, then **Approve and send** or **Reject**. Unapproved campaigns
-expire after 7 days. Requiring approval also emails the author when the campaign
+expire after 7 days. A super admin can require approval for all newsletters in
+**Settings -> Email ingestion**. Authors are always emailed when their campaign
 starts (with an estimated completion date) and when it is complete (with
-statistics). A super admin can require approval for all newsletters, or turn on
-author notifications alone, in **Settings -> Email ingestion**.
+statistics).
 
 ## Mail merge
 

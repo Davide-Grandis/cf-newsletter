@@ -28,9 +28,8 @@ export interface Identity {
   // longer global — it is governed per-admin by the read-only/edit capability.
   allow_admin_newsletter_crud: boolean;
   tracking_enabled: boolean;
-  // Global campaign workflow switches (Settings > Email ingestion). Approval forces notifications on.
+  // Global switch (Settings > Email ingestion): approval is required for every newsletter.
   approval_required: boolean;
-  author_notifications: boolean;
   // Non-sensitive deployment values used by newsletter forms.
   base_domain: string;
   from_address: string;

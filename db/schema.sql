@@ -38,10 +38,8 @@ CREATE TABLE IF NOT EXISTS newsletters (
   tracking_enabled INTEGER NOT NULL DEFAULT 0 CHECK (tracking_enabled IN (0,1)),
   -- Campaign workflow. require_approval: campaigns wait for a console admin's
   -- confirmation before sending (also enforced for every newsletter by the
-  -- global CAMPAIGN_APPROVAL_REQUIRED setting). notify_authors is written
-  -- together with it: enabling approval also enables author notifications.
+  -- global CAMPAIGN_APPROVAL_REQUIRED setting).
   require_approval INTEGER NOT NULL DEFAULT 0 CHECK (require_approval IN (0,1)),
-  notify_authors   INTEGER NOT NULL DEFAULT 0 CHECK (notify_authors IN (0,1)),
   enabled         INTEGER NOT NULL DEFAULT 1,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -129,7 +127,9 @@ CREATE TABLE IF NOT EXISTS campaigns (
   -- subscribers leave before delivery), and the author's Message-ID for threading.
   recipients_at_start     INTEGER,
   source_message_id       TEXT,
-  -- Author notifications, decided once at ingest. start_notified_at: the
+  -- Author notifications. notify_author is 1 for campaigns created by ingest
+  -- (0 for those that predate the feature, which are never announced late).
+  -- start_notified_at: the
   -- "started" email was sent. complete_notify_at: when the "completed" email is
   -- due (3 hours after completion, so bounces have arrived); complete_notified_at:
   -- it was sent.

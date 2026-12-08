@@ -1,12 +1,11 @@
 # Campaign notifications and approval
 
-Two optional controls for what happens when an author emails a campaign. Both are
-off by default and are set by a super admin in **Settings -> Email ingestion ->
-Campaign workflow**.
+What happens when an author emails a campaign: authors are always notified, and
+approval is an optional control.
 
 ## Author notifications
 
-When on, the author receives, from the console sender address and with the
+Always on. The author receives, from the console sender address and with the
 console or branding logo:
 
 - **Campaign started**: the number of recipients and an **estimated** completion
@@ -20,15 +19,14 @@ console or branding logo:
 The estimate replays the dispatcher: today's remaining budget (the smaller of the
 warmup cap and the account quota, minus what was sent), then the warmup ramp each
 UTC day, with older campaigns served first. Pauses, retries, other campaigns and
-subscribers who leave can move it. While notifications are on, a small part of
-the daily budget (20 emails) is held back for these emails.
+subscribers who leave can move it.
 
-The decision is stored on each campaign when it arrives, so a campaign gets both
-or neither of its emails even if a setting changes meanwhile.
+Campaigns that finished before this feature was installed are never announced.
 
 ## Approval
 
-When approval is required, a campaign is held instead of sent:
+Approval is off by default. When it is required, a campaign is held instead of
+started:
 
 1. The author is told it is waiting. Super admins and the newsletter's admins with
    edit permission are emailed a link to review it. No email link approves a
@@ -41,11 +39,11 @@ When approval is required, a campaign is held instead of sent:
    tells the author, with an optional reason.
 4. A campaign not approved within 7 days expires and the author is told.
 
-Requiring approval always turns author notifications on. It can be required for
-every newsletter by a super admin (Settings), in which case newsletters cannot
-turn it off, or per newsletter by an admin with edit permission (newsletter ->
-**Authors**), who can turn it on and off unless it is required globally. A
-newsletter needs at least one author to require approval.
+It can be required for every newsletter by a super admin (**Settings -> Email
+ingestion -> Campaign workflow**), in which case newsletters cannot turn it off,
+or per newsletter by an admin with edit permission (newsletter -> **Authors**),
+who can turn it on and off unless it is required globally. A newsletter needs at
+least one author to require approval.
 
 ## Updating existing installations
 

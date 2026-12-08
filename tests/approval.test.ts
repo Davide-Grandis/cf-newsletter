@@ -177,42 +177,34 @@ test('the pending list is scoped to the newsletters the user can decide for', as
   assert.equal((await f.call('GET', '/api/approvals/pending', 'elsewhere@example.com')).body.count, 0);
 });
 
-test('requiring approval for all campaigns also turns notifications on, and they cannot be turned off meanwhile', async () => {
+test('only super admins can require approval for all campaigns, and author notifications are not a setting', async () => {
   const f = fixture();
-  const put = (updates: Record<string, string | null>) => f.call('PUT', '/api/settings', 'root@example.com', { updates });
-  const stored = (key: string) => f.row('SELECT value FROM settings WHERE key = ?', key)?.value;
-  assert.equal((await put({ AUTHOR_NOTIFICATIONS_ENABLED: 'true' })).status, 200);
-  assert.equal((await put({ AUTHOR_NOTIFICATIONS_ENABLED: 'false' })).status, 200);
+  const put = (updates: Record<string, string | null>, user = 'root@example.com') => f.call('PUT', '/api/settings', user, { updates });
   assert.equal((await put({ CAMPAIGN_APPROVAL_REQUIRED: 'true' })).status, 200);
-  assert.equal(stored('AUTHOR_NOTIFICATIONS_ENABLED'), 'true');
-  assert.equal((await put({ AUTHOR_NOTIFICATIONS_ENABLED: 'false' })).status, 409);
-  assert.equal((await put({ AUTHOR_NOTIFICATIONS_ENABLED: null })).status, 409);
-  assert.equal((await put({ CAMPAIGN_APPROVAL_REQUIRED: 'true', AUTHOR_NOTIFICATIONS_ENABLED: 'false' })).status, 409);
-  assert.equal((await put({ CAMPAIGN_APPROVAL_REQUIRED: 'false' })).status, 200);
-  assert.equal(stored('AUTHOR_NOTIFICATIONS_ENABLED'), 'true', 'The stored notification choice stays');
-  assert.equal((await put({ AUTHOR_NOTIFICATIONS_ENABLED: 'false' })).status, 200);
+  assert.equal(f.row("SELECT value FROM settings WHERE key = 'CAMPAIGN_APPROVAL_REQUIRED'").value, 'true');
   assert.equal((await put({ CAMPAIGN_APPROVAL_REQUIRED: 'maybe' })).status, 400);
-  assert.equal((await f.call('PUT', '/api/settings', 'editor@example.com', { updates: { CAMPAIGN_APPROVAL_REQUIRED: 'true' } })).status, 403, 'Super admins only');
+  assert.equal((await put({ AUTHOR_NOTIFICATIONS_ENABLED: 'false' })).status, 400, 'Notifications are always on');
+  assert.equal((await put({ CAMPAIGN_APPROVAL_REQUIRED: 'false' }, 'editor@example.com')).status, 403);
 });
 
 test('a newsletter admin can require approval unless a super admin requires it for everyone', async () => {
   const f = fixture();
   const patch = (body: unknown, user = 'editor@example.com') => f.call('PATCH', '/api/newsletters/nl', user, body);
-  const flags = () => ({ ...f.row('SELECT require_approval AS a, notify_authors AS n FROM newsletters WHERE id = ?', 'nl') });
+  const flags = () => ({ ...f.row('SELECT require_approval AS a FROM newsletters WHERE id = ?', 'nl') });
   assert.equal((await patch({ require_approval: true }, 'viewer@example.com')).status, 403, 'Read-only admin');
   assert.equal((await patch({ require_approval: 'yes' })).status, 400);
   f.sqlite.exec("DELETE FROM authors WHERE newsletter_id = 'nl'");
   assert.equal((await patch({ require_approval: true })).status, 409, 'Needs an author');
   f.sqlite.exec("INSERT INTO authors (newsletter_id, email) VALUES ('nl', 'author@example.org')");
   assert.equal((await patch({ require_approval: true })).status, 200);
-  assert.deepEqual(flags(), { a: 1, n: 1 });
+  assert.deepEqual(flags(), { a: 1 });
   assert.equal((await patch({ require_approval: false })).status, 200);
-  assert.deepEqual(flags(), { a: 0, n: 0 });
+  assert.deepEqual(flags(), { a: 0 });
   assert.equal((await patch({ require_approval: true })).status, 200);
   f.sqlite.exec("INSERT INTO settings (key, value) VALUES ('CAMPAIGN_APPROVAL_REQUIRED', 'true')");
   assert.equal((await patch({ require_approval: false })).status, 409, 'Locked by the global setting');
   assert.equal((await patch({ require_approval: false }, 'root@example.com')).status, 409, 'Also for super admins');
-  assert.deepEqual(flags(), { a: 1, n: 1 });
+  assert.deepEqual(flags(), { a: 1 });
 });
 
 test('a campaign approved later is served after campaigns that were released before it', async () => {
@@ -230,7 +222,7 @@ test('a campaign approved later is served after campaigns that were released bef
   assert.equal(f.row("SELECT COUNT(*) AS n FROM sends WHERE campaign_id = 'approved-late' AND batch_id IS NOT NULL").n, 0);
 });
 
-test('a campaign with approval switched off starts without any approval state, and notices follow the stored decision', async () => {
+test('authors are told about campaigns created since this feature, and never about older ones', async () => {
   const f = fixture();
   f.addSubscribers(2);
   f.sqlite.exec(`INSERT INTO campaigns (id, newsletter_id, subject, html, text, sent_by, status, notify_author, total_recipients, recipients_at_start, released_at, delivery_state)
@@ -238,8 +230,7 @@ test('a campaign with approval switched off starts without any approval state, a
            ('n2', 'nl', 'Quiet', '<p>x</p>', 'x', 'author@example.org', 'sending', 0, 2, 2, datetime('now'), 'scheduled');
     INSERT INTO sends (campaign_id, subscriber_id) SELECT 'n1', id FROM subscribers; INSERT INTO sends (campaign_id, subscriber_id) SELECT 'n2', id FROM subscribers`);
   await f.sweep();
-  assert.deepEqual(f.subjects('author@example.org'), ['Campaign started: Plain'], 'Only the campaign whose author is notified');
-  f.sqlite.exec("INSERT INTO settings (key, value) VALUES ('AUTHOR_NOTIFICATIONS_ENABLED', 'false')");
+  assert.deepEqual(f.subjects('author@example.org'), ['Campaign started: Plain'], 'Only the campaign created since the feature');
   await f.sweep();
-  assert.equal(f.mails.length, 1);
+  assert.equal(f.mails.length, 1, 'Nothing is sent twice');
 });

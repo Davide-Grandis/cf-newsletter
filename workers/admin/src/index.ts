@@ -31,12 +31,9 @@ import { verifiedAccessRequest } from './access-jwt';
 import { sanitizeFooterHtml } from '../../../shared/footer';
 import { sanitizeMailMergeHtml, MAIL_MERGE_HTML_MAX, MAIL_MERGE_TEXT_MAX } from '../../../shared/mail-merge';
 import {
-  approvalRequired,
   approvalRequiredGlobally,
-  authorsNotified,
   consoleSender,
   defaultSender,
-  notificationsEnabledGlobally,
   INSTALLER_LOCKED_SETTINGS,
   loadSettings,
   readStoredSettings,
@@ -92,7 +89,6 @@ export interface Env {
   // Producer for the queue the consumer reads: wakes the consumer after an
   // approval decision. Absent on installations not yet updated to bind it.
   QUEUE?: Queue<QueueMessage>;
-  AUTHOR_NOTIFICATIONS_ENABLED?: string; // 'true' | 'false' (settings toggle)
   CAMPAIGN_APPROVAL_REQUIRED?: string; // 'true' | 'false' (settings toggle)
 }
 
@@ -196,7 +192,6 @@ export default {
         allow_admin_newsletter_crud: cfg.ALLOW_ADMIN_NEWSLETTER_CRUD === 'true',
         tracking_enabled: trackingEnabledGlobally(cfg),
         approval_required: approvalRequiredGlobally(cfg),
-        author_notifications: notificationsEnabledGlobally(cfg),
         // Non-sensitive deployment values the SPA needs even for admins (who
         // cannot read the super_admin-only /api/settings): the sending domain
         // and the default sender, used by the newsletter create/edit forms.
@@ -262,7 +257,6 @@ const NUMERIC_SETTINGS = new Set<string>([
 const BOOLEAN_SETTINGS = new Set<string>([
   'TRACKING_ENABLED',
   'ALLOW_ADMIN_NEWSLETTER_CRUD',
-  'AUTHOR_NOTIFICATIONS_ENABLED',
   'CAMPAIGN_APPROVAL_REQUIRED',
 ]);
 
@@ -691,22 +685,8 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       }
       toSet.push([key, val]);
     }
-    // Requiring approval also enables author notifications: the pair is saved
-    // together, and notifications cannot be turned off while approval is on.
-    if ('CAMPAIGN_APPROVAL_REQUIRED' in updates || 'AUTHOR_NOTIFICATIONS_ENABLED' in updates) {
-      const approvalNext = 'CAMPAIGN_APPROVAL_REQUIRED' in updates
-        ? updates.CAMPAIGN_APPROVAL_REQUIRED === 'true'
-        : approvalRequiredGlobally(env);
-      if (approvalNext) {
-        if (updates.AUTHOR_NOTIFICATIONS_ENABLED === 'false' || updates.AUTHOR_NOTIFICATIONS_ENABLED === null) {
-          errors.AUTHOR_NOTIFICATIONS_ENABLED = 'cannot be turned off while campaign approval is required';
-        } else if (!toSet.some(([k, v]) => k === 'AUTHOR_NOTIFICATIONS_ENABLED' && v === 'true')) {
-          toSet.push(['AUTHOR_NOTIFICATIONS_ENABLED', 'true']);
-        }
-      }
-    }
     if (Object.keys(errors).length > 0) {
-      return Response.json({ error: 'validation failed', errors }, { status: errors.AUTHOR_NOTIFICATIONS_ENABLED ? 409 : 400 });
+      return Response.json({ error: 'validation failed', errors }, { status: 400 });
     }
 
     const stmts: D1PreparedStatement[] = [];
@@ -1043,7 +1023,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     const [page, counts, filteredCount] = await Promise.all([
       env.DB
         .prepare(
-          `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.slug, n.allow_public_signup, n.require_approval, n.notify_authors, n.enabled, n.created_at, ` +
+          `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.slug, n.allow_public_signup, n.require_approval, n.enabled, n.created_at, ` +
             `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id) AS subscriber_count, ` +
             `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND s.status='active') AS active_count, ` +
             `(SELECT COUNT(*) FROM authors a WHERE a.newsletter_id = n.id) AS author_count ` +
@@ -1300,7 +1280,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
         const row = await env.DB
           .prepare(
             `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.reply_to_address, n.reply_to_author, n.footer_html, n.footer_text, n.footer_incoming, ` +
-              `n.mail_merge_enabled, n.mail_merge_incoming, n.mail_merge_html, n.mail_merge_text, n.slug, n.allow_public_signup, n.tracking_enabled, n.require_approval, n.notify_authors, n.enabled, n.created_at, ` +
+              `n.mail_merge_enabled, n.mail_merge_incoming, n.mail_merge_html, n.mail_merge_text, n.slug, n.allow_public_signup, n.tracking_enabled, n.require_approval, n.enabled, n.created_at, ` +
               `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id) AS subscriber_count, ` +
               `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND s.status='active') AS active_count, ` +
               `(SELECT COUNT(*) FROM authors a WHERE a.newsletter_id = n.id) AS author_count, ` +
@@ -1503,9 +1483,8 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
             const authors = await env.DB.prepare('SELECT COUNT(*) AS n FROM authors WHERE newsletter_id = ?').bind(nid).first<{ n: number }>();
             if (!authors?.n) return Response.json({ error: 'Add at least one author before requiring approval.' }, { status: 409 });
           }
-          // Requiring approval also notifies the newsletter's authors; the pair is written together.
-          sets.push('require_approval = ?', 'notify_authors = ?');
-          binds.push(body.require_approval ? 1 : 0, body.require_approval ? 1 : 0);
+          sets.push('require_approval = ?');
+          binds.push(body.require_approval ? 1 : 0);
         }
         if (sets.length === 0) return Response.json({ error: 'no fields' }, { status: 400 });
         // Capture the current address + enabled state before the update so we

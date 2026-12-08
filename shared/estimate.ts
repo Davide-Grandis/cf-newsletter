@@ -7,8 +7,6 @@
 import { appliedDailyCap, progressWarmup, type WarmupConfig, type WarmupState } from './warmup';
 
 export const ESTIMATE_MAX_DAYS = 60;
-/** Daily budget held back for notification emails, which are not counted in `sends`. */
-export const NOTIFICATION_RESERVE = 20;
 
 export interface EstimateInput {
   now: Date;
@@ -25,8 +23,6 @@ export interface EstimateInput {
   inFlight: number;
   /** Dispatching is paused until this time (ms), when set. */
   pausedUntilMs?: number | null;
-  /** Budget held back per day (see NOTIFICATION_RESERVE). */
-  reserve?: number;
 }
 
 export interface EstimateDay {
@@ -61,7 +57,6 @@ function dayStartMs(now: Date): number {
 
 export function estimateCompletion(input: EstimateInput): Estimate {
   const { cfg, accountCap } = input;
-  const reserve = Math.max(0, input.reserve ?? 0);
   const total = Math.max(0, Math.floor(input.ahead)) + Math.max(0, Math.floor(input.recipients));
   let remaining = total;
   let state: WarmupState = { ...input.warmup };
@@ -76,7 +71,7 @@ export function estimateCompletion(input: EstimateInput): Estimate {
     const at = d === 0 ? input.now : new Date(dayZero + d * 86_400_000);
     const prog = progressWarmup(state, remaining, at, cfg);
     if (prog.changed) state = { ...state, day: prog.day, dayStartedAt: prog.dayStartedAt };
-    const cap = Math.max(0, Math.min(appliedDailyCap(state.day, cfg), accountCap) - reserve);
+    const cap = Math.max(0, Math.min(appliedDailyCap(state.day, cfg), accountCap));
     let budget = d === 0 ? Math.max(0, cap - input.sentToday - input.inFlight) : cap;
     // A pause that outlasts today (daily limit reached) leaves no budget today.
     if (d === 0 && input.pausedUntilMs && input.pausedUntilMs >= dayZero + 86_400_000) budget = 0;

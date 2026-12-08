@@ -218,7 +218,6 @@ export default function NewsletterDetail() {
             approval={{
               newsletter: n,
               globalApproval: me.data?.approval_required ?? false,
-              globalNotifications: me.data?.author_notifications ?? false,
               onToggle: (require) => patch.mutateAsync({ require_approval: require }),
               saving: patch.isPending,
             }}

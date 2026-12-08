@@ -10,9 +10,8 @@ type ImportResult = { added: number; duplicated: number };
 
 export interface ApprovalProps {
   newsletter: Newsletter;
-  // Global switches: approval forced for every newsletter / notifications on everywhere.
+  // Approval is forced for every newsletter by a super admin.
   globalApproval: boolean;
-  globalNotifications: boolean;
   onToggle: (require: boolean) => Promise<unknown>;
   saving: boolean;
 }
@@ -263,15 +262,14 @@ export default function Authors({
   );
 }
 
-// Campaign workflow for this newsletter. Requiring approval also notifies the
-// authors; both rows are locked (and shown on) while a super admin requires
-// approval for every newsletter, and greyed out while there are no authors.
+// Campaign approval for this newsletter. The toggle is locked (and shown on)
+// while a super admin requires approval for every newsletter, and greyed out
+// while there are no authors.
 function ApprovalCard({
-  newsletter, globalApproval, globalNotifications, onToggle, saving, canEdit, authorCount,
+  newsletter, globalApproval, onToggle, saving, canEdit, authorCount,
 }: ApprovalProps & { canEdit: boolean; authorCount: number }) {
   const [err, setErr] = useState<string | null>(null);
   const approvalOn = globalApproval || newsletter.require_approval === 1;
-  const notifyOn = approvalOn || newsletter.notify_authors === 1 || globalNotifications;
   const noAuthors = authorCount === 0;
   const disabled = !canEdit || globalApproval || noAuthors || saving;
   const hint = globalApproval
@@ -293,15 +291,6 @@ function ApprovalCard({
     <div className={`rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 ${noAuthors ? 'opacity-60' : ''}`}>
       <h2 className="text-base font-medium">Campaign approval</h2>
       <div className="mt-3 space-y-3">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-sm font-medium">Author notifications</div>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Authors are emailed when their campaign starts and when it is complete.
-            </p>
-          </div>
-          <Toggle on={notifyOn} busy onChange={() => {}} />
-        </div>
         <div className="flex items-start justify-between gap-4">
           <div>
             <div className="text-sm font-medium">Require approval before sending</div>

@@ -57,7 +57,6 @@ import {
 import { fetchAccountSendingQuota } from '../../../shared/quota';
 import { isSweepMessage, scheduleSweep, sweepReceived } from '../../../shared/approval';
 import { runSweep } from '../../../shared/notifications';
-import { notificationReserve } from '../../../shared/estimate-db';
 import { defaultSender, loadSettings, resolveTrackingBaseUrl, trackingEnabledGlobally } from '../../../shared/settings';
 
 export interface Env {
@@ -208,8 +207,7 @@ async function dispatchWithinBudget(env: Env): Promise<void> {
 
   const warmupDailyCap = appliedDailyCap(state.day, cfg);
   const sentToday = await countSentSince(env.DB, dayStartSql(now));
-  // Notification emails are not counted in `sends`: keep a small reserve while any author can be notified.
-  const effectiveDailyCap = Math.max(0, Math.min(warmupDailyCap, dailyCap) - await notificationReserve(env.DB, env));
+  const effectiveDailyCap = Math.min(warmupDailyCap, dailyCap);
   const result = await dispatch(env, {
     capacity: Math.max(0, effectiveDailyCap - sentToday),
     batchSize: Number(env.BATCH_SIZE) || 100,

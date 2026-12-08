@@ -32,14 +32,13 @@ test('a larger campaign follows the warmup ramp day by day', () => {
   assert.equal(e.completionDate, e.days[e.days.length - 1]!.date);
 });
 
-test('campaigns ahead, the account quota, a pause and the reserve all push the date out', () => {
+test('campaigns ahead, the account quota and a pause all push the date out', () => {
   const alone = estimateCompletion({ ...base, recipients: 3000 });
   assert.ok(estimateCompletion({ ...base, recipients: 3000, ahead: 5000 }).completionDate! > alone.completionDate!);
   const capped = estimateCompletion({ ...base, recipients: 3000, accountCap: 400 });
   assert.ok(capped.days.every((d) => d.cap === 400));
   const paused = estimateCompletion({ ...base, recipients: 100, pausedUntilMs: Date.parse('2026-12-08T00:00:00Z') });
   assert.equal(paused.completionDate, '2026-12-08');
-  assert.equal(estimateCompletion({ ...base, recipients: 100, reserve: 20 }).capToday, 480);
 });
 
 test('an empty campaign finishes immediately and an endless one reports no date', () => {

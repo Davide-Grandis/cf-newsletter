@@ -1,25 +1,8 @@
 // Loads the inputs of shared/estimate.ts from D1 and settings.
 
 import { countSentSince, loadWarmupState } from './db';
-import { estimateCompletion, NOTIFICATION_RESERVE, type Estimate } from './estimate';
-import { notificationsEnabledGlobally } from './settings';
+import { estimateCompletion, type Estimate } from './estimate';
 import { dayStartSql, readWarmupConfig } from './warmup';
-
-/**
- * Daily sending budget held back for notification emails while any author can
- * be notified. Both the dispatcher and the estimate subtract it, so the
- * estimate matches what is actually dispatched. Zero (no behaviour change) when
- * notifications are off everywhere.
- */
-export async function notificationReserve(db: D1Database, env: object): Promise<number> {
-  if (notificationsEnabledGlobally(env)) return NOTIFICATION_RESERVE;
-  try {
-    const row = await db.prepare('SELECT 1 AS n FROM newsletters WHERE notify_authors = 1 OR require_approval = 1 LIMIT 1').first<{ n: number }>();
-    return row ? NOTIFICATION_RESERVE : 0;
-  } catch {
-    return 0;
-  }
-}
 
 /**
  * Estimate when a campaign finishes. With `campaignId` the campaign is already
@@ -56,6 +39,5 @@ export async function estimateForCampaign(
     sentToday: await countSentSince(db, dayStartSql(now)),
     inFlight,
     pausedUntilMs: paused?.paused_until && paused.paused_until > now.getTime() ? paused.paused_until : null,
-    reserve: await notificationReserve(db, env),
   });
 }

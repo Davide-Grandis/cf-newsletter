@@ -12,7 +12,7 @@ import { estimateRawSize } from '../../../shared/mime';
 import { writeLog } from '../../../shared/db';
 import { createPendingSends, requestDispatch } from '../../../shared/dispatch';
 import { approvalExpiry, requestSweep, sqlNow } from '../../../shared/approval';
-import { approvalRequired, authorsNotified, loadSettings } from '../../../shared/settings';
+import { approvalRequired, loadSettings } from '../../../shared/settings';
 import { verifyAuthorAuthentication } from '../../../shared/sender-auth';
 import type { QueueMessage } from '../../../shared/types';
 
@@ -50,9 +50,9 @@ export default {
       detail: { from: sender, to: recipient },
     });
     const newsletter = await env.DB
-      .prepare('SELECT id, enabled, reply_to_address, reply_to_author, require_approval, notify_authors FROM newsletters WHERE inbound_address = ? LIMIT 1')
+      .prepare('SELECT id, enabled, reply_to_address, reply_to_author, require_approval FROM newsletters WHERE inbound_address = ? LIMIT 1')
       .bind(recipient)
-      .first<{ id: string; enabled: number; reply_to_address: string | null; reply_to_author: number; require_approval: number; notify_authors: number }>();
+      .first<{ id: string; enabled: number; reply_to_address: string | null; reply_to_author: number; require_approval: number }>();
     if (!newsletter) {
       await writeLog(env.DB, {
         level: 'warn',
@@ -187,10 +187,10 @@ export default {
     }
 
     await env.ARCHIVE.put(`campaigns/${campaignId}/raw.eml`, raw);
-    // Whether this campaign waits for a console admin's approval, and whether its
-    // author is notified, is decided once here and stored on the campaign.
+    // Whether this campaign waits for a console admin's approval is decided once
+    // here and stored on the campaign. Its author is always notified (the flag
+    // keeps campaigns created before this feature from being announced late).
     const needsApproval = approvalRequired(env, newsletter);
-    const notifyAuthor = authorsNotified(env, newsletter);
     await env.DB
       .prepare(
         'INSERT INTO campaigns (id, newsletter_id, subject, html, text, sent_by, reply_to_address, status, attachment_count, attachment_total_bytes, link_mode, ' +
@@ -210,7 +210,7 @@ export default {
         totalAttBytes,
         linkMode ? 1 : 0,
         parsed.messageId ?? null,
-        notifyAuthor ? 1 : 0,
+        1,
         needsApproval ? 'pending' : null,
         needsApproval ? sqlNow() : null,
         needsApproval ? approvalExpiry() : null,
@@ -285,7 +285,7 @@ export default {
       )
       .bind(total, total, total, total, total, campaignId)
       .run();
-    if (notifyAuthor) await requestSweep(env.QUEUE, DISPATCH_START_DELAY_S);
+    await requestSweep(env.QUEUE, DISPATCH_START_DELAY_S);
     await writeLog(env.DB, {
       source: 'ingest',
       event: 'ingest.queued',

@@ -24,9 +24,9 @@ independently managed.
   configurable sending warmup and delivery limits.
 - **Retention controls** — automatically remove campaigns and associated data
   after a configurable period.
-- **Campaign workflow** — optional author notifications (start with an estimated
-  completion date, completion with statistics) and optional approval of each
-  campaign in the console before it is sent.
+- **Campaign workflow** — authors are emailed when their campaign starts (with an
+  estimated completion date) and when it completes (with statistics), and each
+  campaign can optionally require approval in the console before it is started.
 - **Secure administration** — role-based access for global and per-newsletter
   administrators, with read-only and edit permissions.
 

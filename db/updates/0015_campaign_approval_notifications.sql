@@ -1,5 +1,4 @@
 ALTER TABLE newsletters ADD COLUMN require_approval INTEGER NOT NULL DEFAULT 0 CHECK (require_approval IN (0,1));
-ALTER TABLE newsletters ADD COLUMN notify_authors INTEGER NOT NULL DEFAULT 0 CHECK (notify_authors IN (0,1));
 ALTER TABLE campaigns ADD COLUMN recipients_at_start INTEGER;
 ALTER TABLE campaigns ADD COLUMN source_message_id TEXT;
 ALTER TABLE campaigns ADD COLUMN notify_author INTEGER NOT NULL DEFAULT 0 CHECK (notify_author IN (0,1));

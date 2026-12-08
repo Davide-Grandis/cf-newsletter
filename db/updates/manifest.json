@@ -87,6 +87,6 @@
     "id": "0015_campaign_approval_notifications",
     "file": "0015_campaign_approval_notifications.sql",
     "description": "Campaign approval and author notification state",
-    "checkSql": "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('newsletters') WHERE name IN ('require_approval','notify_authors')) = 2 AND (SELECT COUNT(*) FROM pragma_table_info('campaigns') WHERE name IN ('approval_state','notify_author','released_at','complete_notified_at')) = 4 AND (SELECT COUNT(*) FROM pragma_table_info('dispatch_state') WHERE name = 'next_sweep_at') = 1 THEN 1 ELSE 0 END AS present"
+    "checkSql": "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('newsletters') WHERE name = 'require_approval') = 1 AND (SELECT COUNT(*) FROM pragma_table_info('campaigns') WHERE name IN ('approval_state','notify_author','released_at','complete_notified_at')) = 4 AND (SELECT COUNT(*) FROM pragma_table_info('dispatch_state') WHERE name = 'next_sweep_at') = 1 THEN 1 ELSE 0 END AS present"
   }
 ]

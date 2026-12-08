@@ -96,9 +96,8 @@ export interface Newsletter {
   // switch that enables the public signup page. slug may be null on legacy rows.
   slug?: string | null;
   allow_public_signup?: 0 | 1;
-  // Campaign workflow: approval before sending, and (coupled to it) author notifications.
+  // Campaign workflow: approval before a campaign is started.
   require_approval?: 0 | 1;
-  notify_authors?: 0 | 1;
   enabled: 0 | 1;
   created_at: string;
   subscriber_count?: number;
