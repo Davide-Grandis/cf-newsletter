@@ -8,7 +8,7 @@ approval is an optional control.
 Always on. The author receives, from the console sender address and with the
 console or branding logo:
 
-- **Campaign started**: the number of recipients and an **estimated** completion
+- **Campaign launched**: the number of recipients and an **estimated** completion
   date, clearly marked as an estimate, with the planned sends per UTC day.
 - **Campaign completed**, about 3 hours after the last message was sent, so
   bounces have had time to arrive: delivered, bounced (permanent, temporary,

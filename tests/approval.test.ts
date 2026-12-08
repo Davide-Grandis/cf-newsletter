@@ -120,7 +120,7 @@ test('approving releases the campaign, tells the author, sends it and later repo
   assert.equal(c.recipients_at_start, 3);
   assert.ok(c.released_at);
   assert.equal(c.approval_decided_by, 'editor@example.com');
-  assert.ok(f.subjects('author@example.org').some((s) => /^Campaign started:/.test(s)));
+  assert.ok(f.subjects('author@example.org').some((s) => /^Campaign launched:/.test(s)));
   await f.drain(true);
   assert.equal(f.row('SELECT status, sent_count FROM campaigns').sent_count, 3);
   assert.equal(f.row('SELECT status FROM campaigns').status, 'done');
@@ -229,7 +229,7 @@ test('authors are told about campaigns created since this feature, and never abo
            ('n2', 'nl', 'Quiet', '<p>x</p>', 'x', 'author@example.org', 'sending', 0, 2, 2, datetime('now'), 'scheduled');
     INSERT INTO sends (campaign_id, subscriber_id) SELECT 'n1', id FROM subscribers; INSERT INTO sends (campaign_id, subscriber_id) SELECT 'n2', id FROM subscribers`);
   await f.sweep();
-  assert.deepEqual(f.subjects('author@example.org'), ['Campaign started: Plain'], 'Only the campaign created since the feature');
+  assert.deepEqual(f.subjects('author@example.org'), ['Campaign launched: Plain'], 'Only the campaign created since the feature');
   await f.sweep();
   assert.equal(f.mails.length, 1, 'Nothing is sent twice');
 });

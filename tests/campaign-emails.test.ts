@@ -79,7 +79,7 @@ test('the start and approval emails mark the date as an estimate', () => {
   const started = startedEmail({ ...info, recipients: 1000, estimate });
   assert.match(started.html, /ESTIMATE/);
   assert.match(started.text, /ESTIMATE - not a guarantee/);
-  assert.match(started.html, /Dec 2026/);
+  assert.match(started.html, /(Today|[A-Z][a-z]{2} \d{1,2}, 20\d\d)/);
   assert.match(awaitingApprovalEmail({ ...info, recipients: 1, estimate, expiresAt: '2026-12-14 10:00:00' }).text, /ESTIMATE - not a guarantee/);
 });
 
@@ -109,4 +109,18 @@ test('the approval email to the author has a right-aligned badge, a centred revi
   assert.ok(m.html.includes('Dec 15, 2026') && !/Tue|Wed/.test(m.html.slice(m.html.indexOf('approval expires') - 200, m.html.indexOf('approval expires'))));
   assert.ok(!/was received|For security|Review the content/.test(m.html + m.text));
   assert.ok(!awaitingApprovalEmail({ ...info, consoleUrl: undefined, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' }).html.includes('Review and approve'));
+});
+
+test('the launch and approval emails share one layout; only the approval one has a badge and a button', () => {
+  const launched = startedEmail({ ...info, recipients: 3, estimate });
+  const approval = awaitingApprovalEmail({ ...info, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' });
+  assert.match(launched.html, /Your campaign has been launched/);
+  assert.ok(!launched.html.includes('letter-spacing:.04em'), 'No badge above the title');
+  assert.ok(approval.html.includes('letter-spacing:.04em'));
+  assert.ok(!launched.html.includes('Review and approve') && !/<a href=/.test(launched.html), 'No button or link at all');
+  for (const m of [launched, approval]) {
+    assert.match(m.html, /ESTIMATE/);
+    assert.ok(!/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/.test(m.html + m.text), 'No weekday');
+  }
+  assert.ok(launched.html.indexOf('recipients') < launched.html.indexOf('ESTIMATE') && approval.html.indexOf('recipients') < approval.html.indexOf('ESTIMATE'));
 });

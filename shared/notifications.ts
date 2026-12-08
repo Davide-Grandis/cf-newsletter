@@ -190,8 +190,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
     if (!(await claim(c.id, 'start_notified_at'))) continue;
     const recipients = c.recipients_at_start ?? c.total_recipients;
     const estimate = await estimateForCampaign(db, deps.env, { recipients: Math.max(0, c.total_recipients - c.sent_count - c.failed_count), campaignId: c.id, now });
-    const url = await authorLink(c);
-    const out = await deliver(author(c), (logoCid) => startedEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, consoleUrl: url, recipients, estimate, approvedBy: c.approval_state === 'released' ? c.approval_decided_by : null }), c, c.released_at ?? c.created_at, threading(c));
+    const out = await deliver(author(c), (logoCid) => startedEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, recipients, estimate, approvedBy: c.approval_state === 'released' ? c.approval_decided_by : null }), c, c.released_at ?? c.created_at, threading(c));
     if (out === 'retry') await unclaim(c.id, 'start_notified_at');
   }
 

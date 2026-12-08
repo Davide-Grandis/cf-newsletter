@@ -15,7 +15,6 @@ const AMBER = '#d97706';
 const RED = '#dc2626';
 const SLATE = '#64748b';
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
@@ -24,19 +23,13 @@ export function esc(value: string): string {
 export const num = (n: number): string => Math.round(n).toLocaleString('en-US');
 const pct = (part: number, whole: number): string => (whole > 0 ? `${((part / whole) * 100).toFixed(1)}%` : '–');
 
-/** 'YYYY-MM-DD' or SQLite UTC text -> 'Tue 9 Dec 2026'. */
-export function fmtDate(value: string): string {
-  const d = new Date(value.length <= 10 ? `${value}T00:00:00Z` : `${value.replace(' ', 'T')}Z`);
-  return `${WEEKDAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-}
-
 /** 'YYYY-MM-DD' or SQLite UTC text -> 'Dec 15, 2026'. */
-export function fmtShortDate(value: string): string {
+export function fmtDate(value: string): string {
   const d = new Date(value.length <= 10 ? `${value}T00:00:00Z` : `${value.replace(' ', 'T')}Z`);
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
 }
 
-/** SQLite UTC text -> 'Tue 9 Dec 2026, 14:05 UTC'. */
+/** SQLite UTC text -> 'Dec 15, 2026, 14:05 UTC'. */
 export function fmtDateTime(value: string): string {
   const d = new Date(`${value.replace(' ', 'T')}Z`);
   return `${fmtDate(value)}, ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
@@ -189,35 +182,32 @@ export interface CampaignInfo {
 const NO_REPLY = 'This is an automated message; replies are not monitored.';
 
 export function startedEmail(i: CampaignInfo & { recipients: number; estimate: Estimate; approvedBy?: string | null }): RenderedEmail {
-  const subject = `Campaign started: ${i.subject}`;
+  const subject = `Campaign launched: ${i.subject}`;
   const e = i.estimate;
   const body =
-    para(`Your campaign ${strong(i.subject)} for ${strong(i.newsletterName)} has started sending.`) +
     stats([
       { value: num(i.recipients), label: 'recipients' },
-      { value: num(e.remainingToday), label: 'sendable today' },
       { value: estimateLabel(e), label: 'estimated completion', color: AMBER },
     ]) +
+    para('This is the estimate for the completion:') +
     estimateBlock(e, true) +
     (i.approvedBy ? para(`Approved by ${strong(i.approvedBy)}.`, 'font-size:14px') : '') +
-    para('You will receive another email with the final statistics about 3 hours after the last message has been sent.') +
-    (i.consoleUrl ? button(i.consoleUrl, 'View campaign in the console') : '');
+    para('You will receive another email with the final statistics about 3 hours after the last message has been sent.');
   const text =
-    `Your campaign "${i.subject}" for ${i.newsletterName} has started sending.\n\n` +
-    `Recipients: ${num(i.recipients)}\nSendable today: ${num(e.remainingToday)}\n\n${estimateBlock(e, false)}\n` +
+    `Your campaign "${i.subject}" for ${i.newsletterName} has been launched.\n\n` +
+    `Recipients: ${num(i.recipients)}\n\n${estimateBlock(e, false)}\n` +
     (i.approvedBy ? `Approved by ${i.approvedBy}.\n\n` : '') +
-    `You will receive another email with the final statistics about 3 hours after the last message has been sent.\n` +
-    (i.consoleUrl ? `\nView the campaign: ${i.consoleUrl}\n` : '') + `\n${NO_REPLY}\n`;
+    `You will receive another email with the final statistics about 3 hours after the last message has been sent.\n\n${NO_REPLY}\n`;
   return {
     subject, text,
     html: layout({ subject, preheader: `Estimated completion: ${estimateLabel(e)} (UTC). ${num(i.recipients)} recipients.`, accent: ACCENT, logoCid: i.logoCid,
-      badge: { label: 'CAMPAIGN STARTED', bg: '#ffedd5', fg: '#9a3412' }, title: 'Your campaign has started', body, footer: NO_REPLY }),
+      title: 'Your campaign has been launched', body, footer: NO_REPLY }),
   };
 }
 
 export function awaitingApprovalEmail(i: CampaignInfo & { recipients: number; estimate: Estimate; expiresAt: string }): RenderedEmail {
   const subject = `Awaiting approval: ${i.subject}`;
-  const expires = fmtShortDate(i.expiresAt);
+  const expires = fmtDate(i.expiresAt);
   const body =
     stats([
       { value: num(i.recipients), label: 'recipients if approved now' },
