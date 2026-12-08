@@ -61,15 +61,20 @@ export async function sweepReceived(db: D1Database, at: number | undefined): Pro
 }
 
 /** Pending campaigns past their expiry become 'expired' (and 'failed', so retention applies). */
-export async function expirePending(db: D1Database, now = Date.now()): Promise<number> {
-  const res = await db
-    .prepare(
-      "UPDATE campaigns SET approval_state = 'expired', status = 'failed', approval_decided_at = datetime('now') " +
-        "WHERE approval_state = 'pending' AND approval_expires_at <= ?",
-    )
+export async function expirePending(db: D1Database, now = Date.now()): Promise<Array<{ id: string; newsletterId: string }>> {
+  const due = await db
+    .prepare("SELECT id, newsletter_id FROM campaigns WHERE approval_state = 'pending' AND approval_expires_at <= ?")
     .bind(sqlNow(now))
-    .run();
-  return res.meta?.changes ?? 0;
+    .all<{ id: string; newsletter_id: string }>();
+  const expired: Array<{ id: string; newsletterId: string }> = [];
+  for (const c of due.results ?? []) {
+    const res = await db
+      .prepare("UPDATE campaigns SET approval_state = 'expired', status = 'failed', approval_decided_at = datetime('now') WHERE id = ? AND approval_state = 'pending'")
+      .bind(c.id)
+      .run();
+    if (res.meta?.changes) expired.push({ id: c.id, newsletterId: c.newsletter_id });
+  }
+  return expired;
 }
 
 /**
@@ -78,11 +83,11 @@ export async function expirePending(db: D1Database, now = Date.now()): Promise<n
  * serve them. Idempotent: re-running after a partial failure counts the rows
  * that exist. Returns the campaigns released and how many have recipients.
  */
-export async function releaseApproved(db: D1Database): Promise<{ released: string[]; withRecipients: number }> {
+export async function releaseApproved(db: D1Database): Promise<{ released: Array<{ id: string; newsletterId: string; recipients: number; approvedBy: string | null }>; withRecipients: number }> {
   const { results } = await db
-    .prepare("SELECT id, newsletter_id FROM campaigns WHERE approval_state = 'approved' ORDER BY approval_decided_at, id")
-    .all<{ id: string; newsletter_id: string }>();
-  const released: string[] = [];
+    .prepare("SELECT id, newsletter_id, approval_decided_by FROM campaigns WHERE approval_state = 'approved' ORDER BY approval_decided_at, id")
+    .all<{ id: string; newsletter_id: string; approval_decided_by: string | null }>();
+  const released: Array<{ id: string; newsletterId: string; recipients: number; approvedBy: string | null }> = [];
   let withRecipients = 0;
   for (const c of results ?? []) {
     await createPendingSends(db, c.id, c.newsletter_id);
@@ -97,7 +102,7 @@ export async function releaseApproved(db: D1Database): Promise<{ released: strin
       .bind(total, c.id)
       .run();
     if (res.meta?.changes) {
-      released.push(c.id);
+      released.push({ id: c.id, newsletterId: c.newsletter_id, recipients: total, approvedBy: c.approval_decided_by });
       if (total > 0) withRecipients++;
     }
   }

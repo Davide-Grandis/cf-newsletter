@@ -26,6 +26,7 @@ import {
 import { buildEmail, sanitizeDisplayName, senderAddress, textToHtml, type AttachmentPart } from '../../../shared/mime';
 import { estimateForCampaign } from '../../../shared/estimate-db';
 import { requestSweep } from '../../../shared/approval';
+import { reviewContent } from '../../../shared/link-review';
 import { consoleAccessEmail } from './access-email';
 import { verifiedAccessRequest } from './access-jwt';
 import { sanitizeFooterHtml } from '../../../shared/footer';
@@ -718,6 +719,14 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       stmts.push(rawEnv.DB.prepare('DELETE FROM settings WHERE key = ?').bind(key));
     }
     if (stmts.length > 0) await rawEnv.DB.batch(stmts);
+    if ('CAMPAIGN_APPROVAL_REQUIRED' in updates) {
+      const to = updates.CAMPAIGN_APPROVAL_REQUIRED === 'true';
+      await writeLog(env.DB, {
+        level: to ? 'info' : 'warn', source: 'admin', event: 'admin.approval_global_changed',
+        message: `Approval ${to ? 'required for all newsletters' : 'no longer required for all newsletters'} by ${email}`,
+        detail: { by: email, from: approvalRequiredGlobally(env), to },
+      });
+    }
 
     return Response.json({ ok: true, changed: toSet.length, cleared: toDelete.length });
   }
@@ -1485,17 +1494,29 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           sets.push('tracking_enabled = ?');
           binds.push(body.tracking_enabled ? 1 : 0);
         }
+        // Every attempt to change the approval requirement is audited with the actor.
+        let approvalAudit: { from: boolean; to: boolean } | null = null;
         if ('require_approval' in body) {
+          const refuse = async (status: number, error: string, reason: string) => {
+            await writeLog(env.DB, {
+              level: 'warn', source: 'admin', event: 'admin.approval_setting_refused', newsletterId: nid,
+              message: `Refused: ${email} tried to ${body.require_approval ? 'require' : 'stop requiring'} approval (${reason})`,
+              detail: { by: email, requested: body.require_approval, reason },
+            });
+            return Response.json({ error }, { status });
+          };
           if (typeof body.require_approval !== 'boolean') {
-            return Response.json({ error: 'require_approval must be a boolean' }, { status: 400 });
+            return refuse(400, 'require_approval must be a boolean', 'invalid value');
           }
           if (!body.require_approval && approvalRequiredGlobally(env)) {
-            return Response.json({ error: 'Approval is required for all newsletters by a super admin.' }, { status: 409 });
+            return refuse(409, 'Approval is required for all newsletters by a super admin.', 'required globally');
           }
           if (body.require_approval) {
             const authors = await env.DB.prepare('SELECT COUNT(*) AS n FROM authors WHERE newsletter_id = ?').bind(nid).first<{ n: number }>();
-            if (!authors?.n) return Response.json({ error: 'Add at least one author before requiring approval.' }, { status: 409 });
+            if (!authors?.n) return refuse(409, 'Add at least one author before requiring approval.', 'no authors');
           }
+          const before = await env.DB.prepare('SELECT require_approval FROM newsletters WHERE id = ?').bind(nid).first<{ require_approval: number }>();
+          approvalAudit = { from: before?.require_approval === 1, to: body.require_approval };
           sets.push('require_approval = ?');
           binds.push(body.require_approval ? 1 : 0);
         }
@@ -1519,6 +1540,13 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
             .bind(...binds)
             .run();
           if (!res.meta?.changes) return Response.json({ error: 'not found' }, { status: 404 });
+          if (approvalAudit) {
+            await writeLog(env.DB, {
+              level: approvalAudit.to ? 'info' : 'warn', source: 'admin', event: 'admin.approval_setting_changed', newsletterId: nid,
+              message: `Approval ${approvalAudit.to ? 'required' : 'no longer required'} for this newsletter by ${email}` + (approvalAudit.from === approvalAudit.to ? ' (unchanged)' : ''),
+              detail: { by: email, from: approvalAudit.from, to: approvalAudit.to },
+            });
+          }
         } catch (err) {
           if (/UNIQUE/i.test((err as Error).message)) {
             return Response.json({ error: 'inbound address already in use' }, { status: 409 });
@@ -2168,7 +2196,10 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     if (m === 'GET' && sub === 'preview') {
       const row = await env.DB.prepare('SELECT html, text FROM campaigns WHERE id = ?').bind(id).first<{ html: string | null; text: string | null }>();
       if (!row) return Response.json({ error: 'not found' }, { status: 404 });
-      let html = (row.html?.trim() ? row.html : textToHtml(row.text ?? '')).slice(0, 1_000_000);
+      // Defence in depth on top of the sandbox and policy: no page-level directives
+      // that could redirect the frame (meta refresh), re-point links (base) or pull in
+      // other documents.
+      let html = stripPreviewTags((row.html?.trim() ? row.html : textToHtml(row.text ?? '')).slice(0, 1_000_000));
       const inline = await env.DB
         .prepare("SELECT r2_key, content_id, content_type, size FROM attachments WHERE campaign_id = ? AND disposition = 'inline' AND content_id IS NOT NULL")
         .bind(id)
@@ -2182,7 +2213,10 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
         for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
         html = html.split(`cid:${a.content_id}`).join(`data:${a.content_type};base64,${btoa(bin)}`);
       }
-      return Response.json({ html, text: (row.text ?? '').slice(0, 200_000) });
+      // The review reads the campaign as stored, not the preview copy above: the tags
+      // removed from the preview are still in the email the subscribers receive.
+      const review = reviewContent((row.html ?? '').slice(0, 1_000_000), (row.text ?? '').slice(0, 200_000));
+      return Response.json({ html, text: (row.text ?? '').slice(0, 200_000), review });
     }
 
     // Approving or rejecting a campaign records the decision; the consumer then
@@ -2202,9 +2236,13 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
         // Approving again re-sends the wake-up (e.g. when a release was lost).
         if (camp.approval_state === 'approved') {
           await wake();
+          await writeLog(env.DB, { source: 'admin', event: 'admin.campaign_release_retried', campaignId: id, newsletterId: camp.newsletter_id, message: `Release of an approved campaign retried by ${email}`, detail: { by: email } });
           return Response.json({ ok: true, state: 'approved' });
         }
-        if (camp.enabled === 0) return Response.json({ error: 'The newsletter is disabled. Enable it before approving.' }, { status: 409 });
+        if (camp.enabled === 0) {
+          await writeLog(env.DB, { level: 'warn', source: 'admin', event: 'admin.approval_refused', campaignId: id, newsletterId: camp.newsletter_id, message: `Approval by ${email} refused: the newsletter is disabled`, detail: { by: email, reason: 'newsletter disabled' } });
+          return Response.json({ error: 'The newsletter is disabled. Enable it before approving.' }, { status: 409 });
+        }
         const res = await env.DB
           .prepare(
             "UPDATE campaigns SET approval_state = 'approved', approval_decided_by = ?, approval_decided_at = datetime('now') " +
@@ -2212,7 +2250,10 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           )
           .bind(email, id)
           .run();
-        if (!res.meta?.changes) return Response.json({ error: `This campaign can no longer be approved (${camp.approval_state ?? 'no approval required'}).` }, { status: 409 });
+        if (!res.meta?.changes) {
+          await writeLog(env.DB, { level: 'warn', source: 'admin', event: 'admin.approval_refused', campaignId: id, newsletterId: camp.newsletter_id, message: `Approval by ${email} refused: the campaign is ${camp.approval_state ?? 'not awaiting approval'}`, detail: { by: email, state: camp.approval_state } });
+          return Response.json({ error: `This campaign can no longer be approved (${camp.approval_state ?? 'no approval required'}).` }, { status: 409 });
+        }
         try {
           await wake();
         } catch (err) {
@@ -2231,7 +2272,10 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
         )
         .bind(email, note || null, id)
         .run();
-      if (!res.meta?.changes) return Response.json({ error: `This campaign can no longer be rejected (${camp.approval_state ?? 'no approval required'}).` }, { status: 409 });
+      if (!res.meta?.changes) {
+        await writeLog(env.DB, { level: 'warn', source: 'admin', event: 'admin.approval_refused', campaignId: id, newsletterId: camp.newsletter_id, message: `Rejection by ${email} refused: the campaign is ${camp.approval_state ?? 'not awaiting approval'}`, detail: { by: email, state: camp.approval_state } });
+        return Response.json({ error: `This campaign can no longer be rejected (${camp.approval_state ?? 'no approval required'}).` }, { status: 409 });
+      }
       await writeLog(env.DB, { source: 'admin', event: 'admin.campaign_rejected', campaignId: id, newsletterId: camp.newsletter_id, message: `Campaign rejected by ${email}`, detail: { by: email, note } });
       await wake().catch(() => {});
       return Response.json({ ok: true, state: 'rejected' });
@@ -3261,6 +3305,20 @@ function guessContentType(key: string): string {
     default:
       return 'application/octet-stream';
   }
+}
+
+/** Remove tags that could redirect or embed documents from campaign HTML shown in the approval preview. */
+export function stripPreviewTags(html: string): string {
+  let out = html;
+  for (let i = 0; i < 4; i++) {
+    const next = out
+      .replace(/<\s*(meta|base|link)\b[^>]*>/gi, '')
+      .replace(/<\s*(iframe|frame|frameset|object|embed|applet|form)\b[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\s*\/?\s*(iframe|frame|frameset|object|embed|applet|form|meta|base|link)\b[^>]*>/gi, '');
+    if (next === out) break;
+    out = next;
+  }
+  return out;
 }
 
 function clamp(n: number, lo: number, hi: number): number {

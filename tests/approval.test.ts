@@ -254,3 +254,67 @@ test('a campaign awaiting approval shows the subscribers it would reach and no s
   const all = (await f.call('GET', '/api/campaigns')).body.items as Array<Record<string, any>>;
   assert.equal(all.find((c) => c.id === 'r1')!.started_at, null, 'Never started');
 });
+
+test('every approval decision and setting change is logged with who did it', async () => {
+  const f = fixture();
+  f.addSubscribers(2);
+  const logs = (event: string) => f.sqlite.prepare('SELECT level, message, detail FROM logs WHERE event = ?').all(event) as Array<{ level: string; message: string; detail: string }>;
+  const detail = (e: { detail: string }) => JSON.parse(e.detail) as Record<string, unknown>;
+
+  assert.equal((await f.call('PATCH', '/api/newsletters/nl', 'editor@example.com', { require_approval: true })).status, 200);
+  assert.deepEqual({ ...detail(logs('approval_setting_changed')[0]!) }, { by: 'editor@example.com', from: false, to: true });
+  assert.equal((await f.call('PATCH', '/api/newsletters/nl', 'editor@example.com', { require_approval: false })).status, 200);
+  assert.equal(logs('approval_setting_changed').length, 2);
+  assert.equal(logs('approval_setting_changed')[1]!.level, 'warn', 'Turning it off is a warning');
+
+  assert.equal((await f.call('PUT', '/api/settings', 'root@example.com', { updates: { CAMPAIGN_APPROVAL_REQUIRED: 'true' } })).status, 200);
+  assert.deepEqual({ ...detail(logs('approval_global_changed')[0]!) }, { by: 'root@example.com', from: false, to: true });
+  assert.equal((await f.call('PATCH', '/api/newsletters/nl', 'editor@example.com', { require_approval: false })).status, 409);
+  const refused = logs('approval_setting_refused')[0]!;
+  assert.deepEqual({ by: detail(refused).by, reason: detail(refused).reason }, { by: 'editor@example.com', reason: 'required globally' });
+
+  f.pendingCampaign();
+  await f.sweep();
+  assert.equal((await f.call('POST', '/api/campaigns/c1/approve', 'editor@example.com')).status, 200);
+  assert.equal((await f.call('POST', '/api/campaigns/c1/approve', 'root@example.com')).status, 200, 'Retrying the release');
+  await f.drain();
+  assert.equal(logs('campaign_approved').length, 1);
+  assert.equal(detail(logs('campaign_approved')[0]!).by, 'editor@example.com');
+  assert.equal(logs('campaign_release_retried').length, 1);
+  assert.match(logs('campaign_released')[0]!.message, /2 recipient\(s\) \(approved by editor@example\.com\)/);
+  assert.ok(logs('notice_sent').some((e) => detail(e).kind === 'launched' && detail(e).to === 'author@example.org'));
+
+  f.pendingCampaign('c2');
+  assert.equal((await f.call('POST', '/api/campaigns/c2/reject', 'root@example.com', { note: 'no' })).status, 200);
+  assert.equal((await f.call('POST', '/api/campaigns/c2/approve', 'editor@example.com')).status, 409);
+  assert.equal(logs('campaign_rejected').length, 1);
+  assert.equal(logs('approval_refused').length, 1);
+
+  f.pendingCampaign('c3', "datetime('now', '-1 minute')");
+  await f.sweep();
+  assert.equal(logs('approval_expired').length, 1);
+});
+
+test('the approval preview removes tags that could redirect or embed documents', async () => {
+  const f = fixture();
+  f.sqlite.exec(`INSERT INTO campaigns (id, newsletter_id, subject, html, text, sent_by, status, approval_state, approval_expires_at)
+    VALUES ('p1', 'nl', 'x', '<p>Hi</p><meta http-equiv="refresh" content="0;url=https://evil.example"><base href="https://evil.example/"><META HTTP-EQUIV=refresh content=1><link rel=stylesheet href=//evil.example/x.css><iframe src="https://evil.example"></iframe><form action="https://evil.example"><input name=pw></form><ifra<iframe>me src=x></ifra</iframe>me><object data=x></object><p>Bye</p>', 'Hi', 'a@example.org', 'queued', 'pending', datetime('now', '+1 day'))`);
+  const html = (await f.call('GET', '/api/campaigns/p1/preview')).body.html as string;
+  assert.ok(html.includes('<p>Hi</p>') && html.includes('<p>Bye</p>'), 'Content stays');
+  assert.ok(!/<\s*\/?\s*(meta|base|link|iframe|frame|form|object|embed)\b/i.test(html), html);
+  assert.ok(!/refresh/i.test(html));
+});
+
+test('the preview endpoint reviews the links of the campaign as stored, including the tags the preview removes', async () => {
+  const f = fixture();
+  f.sqlite.exec(`INSERT INTO campaigns (id, newsletter_id, subject, html, text, sent_by, status, approval_state, approval_expires_at)
+    VALUES ('r1', 'nl', 'x', '<p>Hello</p><a href="https://evil.example/login">https://www.paypal.com/signin</a><form action="http://phish.example/post"></form>', 'Hello https://other.example/only-text', 'a@example.org', 'queued', 'pending', datetime('now', '+1 day'))`);
+  const body = (await f.call('GET', '/api/campaigns/r1/preview')).body;
+  assert.ok(!/<form/i.test(body.html), 'The preview copy has no form');
+  const review = body.review as { links: Array<{ domain: string; flags: string[] }>; counts: { danger: number }; text: { onlyInText: number } };
+  assert.deepEqual(review.links.map((l) => l.domain).sort(), ['evil.example', 'other.example', 'phish.example']);
+  assert.ok(review.links.find((l) => l.domain === 'evil.example')!.flags.includes('text-mismatch'));
+  assert.equal(review.text.onlyInText, 1);
+  assert.ok(review.counts.danger >= 1);
+  assert.equal((await f.call('GET', '/api/campaigns/r1/preview', 'elsewhere@example.com')).status, 404, 'Other newsletters cannot read it');
+});

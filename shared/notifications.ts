@@ -91,10 +91,21 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
   };
   const parse = (v: string) => Date.parse(`${v.replace(' ', 'T')}Z`);
 
-  result.expired = await expirePending(db, nowMs);
+  const expired = await expirePending(db, nowMs);
+  result.expired = expired.length;
+  for (const c of expired) {
+    await writeLog(db, { level: 'warn', source: 'consumer', event: 'consumer.approval_expired', campaignId: c.id, newsletterId: c.newsletterId, message: 'Campaign expired: it was not approved in time and will not be sent' });
+  }
   const rel = await releaseApproved(db);
   result.released = rel.released.length;
   result.releasedWithRecipients = rel.withRecipients;
+  for (const c of rel.released) {
+    await writeLog(db, {
+      source: 'consumer', event: 'consumer.campaign_released', campaignId: c.id, newsletterId: c.newsletterId,
+      message: `Approved campaign released for sending to ${c.recipients} recipient(s)` + (c.approvedBy ? ` (approved by ${c.approvedBy})` : ''),
+      detail: { approvedBy: c.approvedBy, recipients: c.recipients },
+    });
+  }
   // A finished campaign's statistics are sent after the bounce checks had time to run.
   await db
     .prepare(
@@ -110,7 +121,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
   const consoleUrl = (id: string) => (baseDomain ? `https://console.${baseDomain}/campaigns/${id}` : undefined);
 
   // One email; true when it is done with (sent, or failed for good).
-  async function deliver(to: string, mail: (logoCid: string) => RenderedEmail, c: Row, since: string, headers?: Record<string, string>): Promise<'sent' | 'retry' | 'dropped'> {
+  async function deliver(kind: string, to: string, mail: (logoCid: string) => RenderedEmail, c: Row, since: string, headers?: Record<string, string>): Promise<'sent' | 'retry' | 'dropped'> {
     if (!sender) return 'dropped';
     try {
       const logoPart = await getLogo();
@@ -122,6 +133,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
       });
       await deps.send(sender, to, raw);
       result.sent++;
+      await writeLog(db, { source: 'consumer', event: 'consumer.notice_sent', campaignId: c.id, newsletterId: c.newsletter_id, message: `Sent the "${kind}" email to the author ${to}`, detail: { kind, to } });
       return 'sent';
     } catch (err) {
       const action = classifySendError(err, nowMs, nowMs);
@@ -164,7 +176,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
       .bind(c.newsletter_id).first<{ n: number }>())?.n ?? 0;
     const estimate = await estimateForCampaign(db, deps.env, { recipients, now });
     const url = await authorLink(c);
-    const out = await deliver(author(c), (logoCid) => awaitingApprovalEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, consoleUrl: url, recipients, estimate, expiresAt: c.approval_expires_at ?? '' }), c, c.created_at, threading(c));
+    const out = await deliver('approval needed', author(c), (logoCid) => awaitingApprovalEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, consoleUrl: url, recipients, estimate, expiresAt: c.approval_expires_at ?? '' }), c, c.created_at, threading(c));
     if (out === 'retry') await unclaim(c.id, 'approval_notified_at');
   }
 
@@ -174,7 +186,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
     .all<Row>();
   for (const c of declined.results ?? []) {
     if (!(await claim(c.id, 'approval_outcome_notified_at'))) continue;
-    const out = await deliver(author(c), (logoCid) => declinedEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, decidedBy: c.approval_decided_by, note: c.approval_note }), c, c.approval_requested_at ?? c.created_at, threading(c));
+    const out = await deliver('declined', author(c), (logoCid) => declinedEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, decidedBy: c.approval_decided_by, note: c.approval_note }), c, c.approval_requested_at ?? c.created_at, threading(c));
     if (out === 'retry') await unclaim(c.id, 'approval_outcome_notified_at');
   }
 
@@ -189,7 +201,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
     if (!(await claim(c.id, 'start_notified_at'))) continue;
     const recipients = c.recipients_at_start ?? c.total_recipients;
     const estimate = await estimateForCampaign(db, deps.env, { recipients: Math.max(0, c.total_recipients - c.sent_count - c.failed_count), campaignId: c.id, now });
-    const out = await deliver(author(c), (logoCid) => startedEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, recipients, estimate, approvedBy: c.approval_state === 'released' ? c.approval_decided_by : null }), c, c.released_at ?? c.created_at, threading(c));
+    const out = await deliver('launched', author(c), (logoCid) => startedEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, recipients, estimate, approvedBy: c.approval_state === 'released' ? c.approval_decided_by : null }), c, c.released_at ?? c.created_at, threading(c));
     if (out === 'retry') await unclaim(c.id, 'start_notified_at');
   }
 
@@ -206,7 +218,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
     if (!(await claim(c.id, 'complete_notified_at'))) continue;
     const stats = await loadCampaignStats(db, c);
     const url = await authorLink(c);
-    const out = await deliver(author(c), (logoCid) => completedEmail({
+    const out = await deliver('completed', author(c), (logoCid) => completedEmail({
       newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, consoleUrl: url, stats,
       startedAt: c.released_at ?? c.created_at, completedAt: c.completed_at ?? nowSql, statsAt: nowSql,
       approvedBy: c.approval_state === 'released' ? c.approval_decided_by : null,
