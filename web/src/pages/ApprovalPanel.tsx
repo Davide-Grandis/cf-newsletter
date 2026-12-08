@@ -108,34 +108,30 @@ export function ApprovalPanel({
     },
     onError: (e) => { setConfirm(null); setErr((e as Error).message); },
   });
-  const e = info?.estimate;
-  const when = !e ? '' : !e.completionDate ? 'more than 60 days' : e.today ? 'today' : fmtDate(e.completionDate);
   const srcDoc =
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src data:; style-src \'unsafe-inline\'">' +
     '<base target="_blank"><style>body{font-family:system-ui,sans-serif;margin:12px}</style>' + (preview.data?.html ?? '');
 
   return (
     <section className="rounded-lg border border-orange-200 bg-orange-50 p-4 dark:border-orange-900 dark:bg-orange-950/40">
-      <h2 className="text-base font-semibold text-orange-900 dark:text-orange-100">This campaign is waiting for approval</h2>
+      <h2 className="text-base font-semibold text-orange-900 dark:text-orange-100">
+        This campaign is waiting for approval{' '}
+        <span className="font-normal">(Expires on {fmtDate(expiresAt)})</span>
+      </h2>
       <p className="mt-1 text-sm text-orange-900/80 dark:text-orange-100/80">
-        Sent by <strong>{author}</strong>. Nothing is sent to subscribers until it is approved. Approval expires on {fmtDate(expiresAt)}.
+        Sent by <strong>{author}</strong>
       </p>
-      {info && (
-        <p className="mt-2 text-sm">
-          If approved now it goes to <strong>{info.recipients.toLocaleString()}</strong> subscribers
-          {e && <>; estimated completion <strong>{when}</strong> (an estimate, UTC)</>}.
-        </p>
-      )}
       <div className="mt-3">
-        <div className="mb-1 text-xs text-slate-500 dark:text-slate-400">Preview (remote images and scripts are not loaded)</div>
         {preview.isLoading ? (
           <div className="text-sm text-slate-500">Loading preview…</div>
         ) : (
           <iframe title="Campaign preview" sandbox="" srcDoc={srcDoc} className="h-96 w-full rounded border border-slate-200 bg-white dark:border-slate-700" />
         )}
+        <div className="mt-1 text-left text-xs text-slate-500 dark:text-slate-400">Preview (remote images and scripts are not loaded)</div>
       </div>
       {err && <p className="mt-3 text-sm text-red-600">{err}</p>}
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
+        {!canDecide && <span className="text-xs text-slate-500">Only admins with edit permission can decide.</span>}
         <button
           type="button"
           disabled={!canDecide || decide.isPending}
@@ -148,7 +144,6 @@ export function ApprovalPanel({
           onClick={() => setConfirm('reject')}
           className="rounded border border-red-300 bg-white px-4 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:bg-slate-900 dark:text-red-400"
         >Reject</button>
-        {!canDecide && <span className="text-xs text-slate-500">Only admins with edit permission can decide.</span>}
       </div>
       <ConfirmDialog
         open={confirm === 'approve'}

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { estimateCompletion, ESTIMATE_MAX_DAYS } from '../shared/estimate';
 import { dailyCapForDay, readWarmupConfig, type WarmupState } from '../shared/warmup';
-import { approvalRequestEmail, awaitingApprovalEmail, completedEmail, declinedEmail, startedEmail } from '../shared/campaign-emails';
+import { awaitingApprovalEmail, completedEmail, declinedEmail, startedEmail } from '../shared/campaign-emails';
 import type { CampaignStats } from '../shared/campaign-stats';
 import { DEFAULT_LOGO_BASE64 } from '../shared/default-logo';
 
@@ -64,7 +64,6 @@ test('every email is escaped, carries the logo, and has a plain-text twin', () =
   const mails = [
     startedEmail({ ...info, recipients: 1000, estimate }),
     awaitingApprovalEmail({ ...info, recipients: 1000, estimate, expiresAt: '2026-12-14 10:00:00' }),
-    approvalRequestEmail({ ...info, author: 'a@example.org', recipients: 1000, estimate, expiresAt: '2026-12-14 10:00:00', attachments: 2 }),
     declinedEmail({ ...info, kind: 'rejected', decidedBy: 'root@example.com', note: '<i>no</i>' }),
     declinedEmail({ ...info, kind: 'expired' }),
     completedEmail({ ...info, stats, startedAt: '2026-12-07 10:00:00', completedAt: '2026-12-08 10:00:00', statsAt: '2026-12-08 13:00:00', trackingOn: true }),
@@ -81,7 +80,7 @@ test('the start and approval emails mark the date as an estimate', () => {
   assert.match(started.html, /ESTIMATE/);
   assert.match(started.text, /ESTIMATE - not a guarantee/);
   assert.match(started.html, /Dec 2026/);
-  assert.match(approvalRequestEmail({ ...info, author: 'a@example.org', recipients: 1, estimate, expiresAt: '2026-12-14 10:00:00', attachments: 0 }).text, /no email link approves/);
+  assert.match(awaitingApprovalEmail({ ...info, recipients: 1, estimate, expiresAt: '2026-12-14 10:00:00' }).text, /ESTIMATE - not a guarantee/);
 });
 
 test('the completion email reports delivery and, only when tracking is on, engagement', () => {

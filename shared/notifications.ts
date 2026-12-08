@@ -5,7 +5,7 @@
 // Queue messages only wake the sweep.
 
 import { expirePending, releaseApproved, sqlNow } from './approval';
-import { awaitingApprovalEmail, approvalRequestEmail, completedEmail, declinedEmail, startedEmail, type RenderedEmail } from './campaign-emails';
+import { awaitingApprovalEmail, completedEmail, declinedEmail, startedEmail, type RenderedEmail } from './campaign-emails';
 import { loadCampaignStats } from './campaign-stats';
 import { writeLog } from './db';
 import { classifySendError } from './dispatch';
@@ -68,19 +68,6 @@ const COLUMNS =
   'c.source_message_id, c.approval_state, c.approval_requested_at, c.approval_expires_at, c.approval_decided_by, c.approval_note, ' +
   'c.attachment_count, c.complete_notify_at';
 const FROM = 'FROM campaigns c LEFT JOIN newsletters n ON n.id = c.newsletter_id';
-
-/** Edit-capable admins of the newsletter, and every super admin. */
-export async function approversOf(db: D1Database, newsletterId: string): Promise<string[]> {
-  const { results } = await db
-    .prepare(
-      "SELECT email FROM admins WHERE role = 'super_admin' UNION " +
-        "SELECT a.email FROM admins a JOIN admins_newsletters an ON an.email = a.email " +
-        "WHERE a.role = 'admin' AND a.capability = 'edit' AND an.newsletter_id = ?",
-    )
-    .bind(newsletterId)
-    .all<{ email: string }>();
-  return (results ?? []).map((r) => r.email.toLowerCase());
-}
 
 async function canOpenConsole(db: D1Database, email: string, newsletterId: string): Promise<boolean> {
   const row = await db
@@ -166,7 +153,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
   const author = (c: Row) => c.sent_by.toLowerCase();
   const authorLink = async (c: Row) => ((await canOpenConsole(db, author(c), c.newsletter_id)) ? consoleUrl(c.id) : undefined);
 
-  // 1. Campaigns waiting for approval: tell the approvers and the author, once.
+  // 1. Campaigns waiting for approval: tell the author, once. Approvers see them in the console.
   const pending = await db
     .prepare(`SELECT ${COLUMNS}, c.notify_author ${FROM} WHERE c.approval_state = 'pending' AND c.approval_notified_at IS NULL`)
     .all<Row & { notify_author: number }>();
@@ -176,15 +163,8 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
       .prepare("SELECT COUNT(*) AS n FROM subscribers WHERE newsletter_id = ? AND status = 'active' AND confirm_token IS NULL")
       .bind(c.newsletter_id).first<{ n: number }>())?.n ?? 0;
     const estimate = await estimateForCampaign(db, deps.env, { recipients, now });
-    const info = (logoCid: string, url?: string) => ({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, consoleUrl: url });
-    let retry = false;
-    for (const to of await approversOf(db, c.newsletter_id)) {
-      const out = await deliver(to, (logoCid) => approvalRequestEmail({ ...info(logoCid, consoleUrl(c.id)), author: c.sent_by, recipients, estimate, expiresAt: c.approval_expires_at ?? '', attachments: c.attachment_count }), c, c.created_at);
-      if (out === 'retry') retry = true;
-    }
-    const out = await deliver(author(c), (logoCid) => awaitingApprovalEmail({ ...info(logoCid), recipients, estimate, expiresAt: c.approval_expires_at ?? '' }), c, c.created_at, threading(c));
-    if (out === 'retry') retry = true;
-    if (retry) await unclaim(c.id, 'approval_notified_at');
+    const out = await deliver(author(c), (logoCid) => awaitingApprovalEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, recipients, estimate, expiresAt: c.approval_expires_at ?? '' }), c, c.created_at, threading(c));
+    if (out === 'retry') await unclaim(c.id, 'approval_notified_at');
   }
 
   // 2. Declined or expired: tell the author.

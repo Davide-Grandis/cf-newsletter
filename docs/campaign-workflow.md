@@ -28,9 +28,9 @@ Campaigns that finished before this feature was installed are never announced.
 Approval is off by default. When it is required, a campaign is held instead of
 started:
 
-1. The author is told it is waiting. Super admins and the newsletter's admins with
-   edit permission are emailed a link to review it. No email link approves a
-   campaign; approval always happens in the console behind Cloudflare Access.
+1. The author is told it is waiting (administrators are not emailed). No email link
+   approves a campaign; approval always happens in the console behind Cloudflare
+   Access.
 2. The console shows a notice (and a count on **Campaigns**) to everyone who can
    decide. The campaign page shows the content as subscribers will see it (remote
    images and scripts are not loaded), the audience and the estimate.

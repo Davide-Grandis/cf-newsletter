@@ -88,20 +88,19 @@ function fixture() {
   return { sqlite, db, queue, queued, mails, consumerEnv, row, call, drain, sweep, addSubscribers, pendingCampaign, subjects };
 }
 
-test('a campaign awaiting approval notifies the approvers and the author once, and sends nothing', async () => {
+test('a campaign awaiting approval notifies only its author, once, and sends nothing', async () => {
   const f = fixture();
   f.addSubscribers(3);
   f.pendingCampaign();
   await f.sweep();
-  assert.deepEqual(f.mails.map((m) => m.to).sort(), ['author@example.org', 'editor@example.com', 'root@example.com']);
-  assert.match(f.subjects('root@example.com')[0]!, /^Approval needed:/);
+  assert.deepEqual(f.mails.map((m) => m.to), ['author@example.org'], 'No email goes to the administrators');
   assert.match(f.subjects('author@example.org')[0]!, /^Awaiting approval:/);
   const authorMail = f.mails.find((m) => m.to === 'author@example.org')!;
   assert.match(authorMail.raw, /In-Reply-To: <m1@example\.org>/);
   assert.match(authorMail.raw, /Content-ID: <logo>/i, 'The logo is attached');
   assert.equal(f.row('SELECT COUNT(*) AS n FROM sends').n, 0);
   await f.sweep();
-  assert.equal(f.mails.length, 3, 'A second sweep sends nothing again');
+  assert.equal(f.mails.length, 1, 'A second sweep sends nothing again');
   assert.ok(f.row('SELECT next_sweep_at FROM dispatch_state').next_sweep_at, 'A sweep is scheduled for the expiry');
 });
 

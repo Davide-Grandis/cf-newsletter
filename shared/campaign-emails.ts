@@ -1,5 +1,5 @@
-// Emails about a campaign's life cycle: sent to the author (awaiting approval,
-// started, completed, rejected, expired) and to approvers (approval needed).
+// Emails about a campaign's life cycle, sent to its author (awaiting approval,
+// started, completed, rejected, expired).
 // Email-safe markup: tables, inline styles, no external images (the logo is an
 // inline attachment referenced by cid). Everything dynamic is escaped.
 
@@ -219,43 +219,15 @@ export function awaitingApprovalEmail(i: CampaignInfo & { recipients: number; es
     ]) +
     para('If it is approved now, this is the estimate for the completion:') +
     estimateBlock(i.estimate, true) +
-    para('Approvers have been notified. You will be told when the campaign starts, or if it is declined or expires.');
+    para('An administrator will review it in the console. You will be told when the campaign starts, or if it is declined or expires.');
   const text =
     `Your campaign "${i.subject}" for ${i.newsletterName} was received and will not be sent until a console administrator approves it.\n\n` +
     `Recipients if approved now: ${num(i.recipients)}\nApproval expires: ${fmtDate(i.expiresAt)}\n\n${estimateBlock(i.estimate, false)}\n` +
-    `Approvers have been notified. You will be told when the campaign starts, or if it is declined or expires.\n\n${NO_REPLY}\n`;
+    `An administrator will review it in the console. You will be told when the campaign starts, or if it is declined or expires.\n\n${NO_REPLY}\n`;
   return {
     subject, text,
     html: layout({ subject, preheader: `Waiting for an administrator to approve it. Expires ${fmtDate(i.expiresAt)}.`, accent: AMBER, logoCid: i.logoCid,
       badge: { label: 'AWAITING APPROVAL', bg: '#fef3c7', fg: '#92400e' }, title: 'Your campaign is waiting for approval', body, footer: NO_REPLY }),
-  };
-}
-
-export function approvalRequestEmail(i: CampaignInfo & { author: string; recipients: number; estimate: Estimate; expiresAt: string; attachments: number }): RenderedEmail {
-  const subject = `Approval needed: ${i.subject}`;
-  const url = i.consoleUrl ?? '';
-  const body =
-    para(`${strong(i.author)} sent a campaign to ${strong(i.newsletterName)}. It is held until you approve it in the console.`) +
-    rows([
-      ['Subject', esc(i.subject)],
-      ['Newsletter', esc(i.newsletterName)],
-      ['From', esc(i.author)],
-      ['Recipients if approved now', num(i.recipients)],
-      ['Attachments', num(i.attachments)],
-      ['Estimated completion', esc(estimateLabel(i.estimate))],
-      ['Approval expires', esc(fmtDate(i.expiresAt))],
-    ]) +
-    (url ? button(url, 'Review and approve') : '') +
-    note('Review the content in the console, then approve or reject it there. For security, no email link approves a campaign.');
-  const text =
-    `${i.author} sent a campaign to ${i.newsletterName}. It is held until you approve it in the console.\n\n` +
-    `Subject: ${i.subject}\nRecipients if approved now: ${num(i.recipients)}\nAttachments: ${i.attachments}\n` +
-    `Estimated completion: ${estimateLabel(i.estimate)} (UTC, estimate)\nApproval expires: ${fmtDate(i.expiresAt)}\n\n` +
-    (url ? `Review and approve: ${url}\n\n` : '') + `For security, no email link approves a campaign.\n\n${NO_REPLY}\n`;
-  return {
-    subject, text,
-    html: layout({ subject, preheader: `${i.author} is waiting to send to ${num(i.recipients)} recipients.`, accent: ACCENT, logoCid: i.logoCid,
-      badge: { label: 'APPROVAL NEEDED', bg: '#ffedd5', fg: '#9a3412' }, title: 'A campaign needs your approval', body, footer: NO_REPLY }),
   };
 }
 

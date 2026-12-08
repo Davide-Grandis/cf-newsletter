@@ -153,7 +153,7 @@ export function CampaignStatus({ status, large }: { status: string; large?: bool
   const running = status === 'sending';
   return (
     <span
-      className={`inline-flex items-center gap-1 whitespace-nowrap rounded ${large ? 'text-sm font-medium px-2.5 py-1' : 'text-xs px-2 py-0.5'} ${
+      className={`inline-flex items-center gap-1 rounded ${large ? 'max-w-full whitespace-normal text-sm font-medium px-2.5 py-1' : 'whitespace-nowrap text-xs px-2 py-0.5'} ${
         cls[status] ?? 'bg-slate-100 text-slate-700 dark:bg-slate-700 dark:text-slate-200'
       }`}
     >
