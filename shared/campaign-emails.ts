@@ -1,5 +1,5 @@
 // Emails about a campaign's life cycle, sent to its author (awaiting approval,
-// started, completed, rejected, expired).
+// started, completed, declined). Nothing is sent when a campaign expires.
 // Email-safe markup: tables, inline styles, no external images (the logo is an
 // inline attachment referenced by cid). Everything dynamic is escaped.
 
@@ -29,10 +29,10 @@ export function fmtDate(value: string): string {
   return `${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()}, ${d.getUTCFullYear()}`;
 }
 
-/** SQLite UTC text -> 'Dec 15, 2026, 14:05 UTC'. */
+/** SQLite UTC text -> 'Dec 15, 2026, 14:05'. */
 export function fmtDateTime(value: string): string {
   const d = new Date(`${value.replace(' ', 'T')}Z`);
-  return `${fmtDate(value)}, ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} UTC`;
+  return `${fmtDate(value)}, ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
 }
 
 function duration(from: string, to: string): string {
@@ -49,7 +49,7 @@ interface Layout {
   preheader: string;
   accent: string;
   logoCid?: string;
-  badge?: { label: string; bg: string; fg: string; align?: 'right' };
+  badge?: { label: string; bg: string; fg: string };
   title: string;
   body: string;
   footer: string;
@@ -60,7 +60,7 @@ function layout(l: Layout): string {
     ? `<img src="cid:${esc(l.logoCid)}" width="40" height="40" alt="" style="display:block;width:40px;height:40px;border:0;object-fit:contain">`
     : '';
   const badge = l.badge
-    ? `<p style="margin:0 0 12px${l.badge.align === 'right' ? ';text-align:right' : ''}"><span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;background:${l.badge.bg};color:${l.badge.fg}">${esc(l.badge.label)}</span></p>`
+    ? `<p style="margin:0 0 12px;text-align:right"><span style="display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.04em;background:${l.badge.bg};color:${l.badge.fg}">${esc(l.badge.label)}</span></p>`
     : '';
   return (
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
@@ -120,10 +120,10 @@ function heading(value: string): string {
   return `<h2 class="t1" style="margin:24px 0 8px;font-size:15px;line-height:22px;color:#0f172a;text-transform:uppercase;letter-spacing:.05em">${esc(value)}</h2>`;
 }
 
-function button(url: string, label: string, color = ACCENT, center = false): string {
+function button(url: string, label: string): string {
   return (
-    `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${center ? ' align="center"' : ''} style="margin:8px ${center ? 'auto' : '0'} 8px"><tr>` +
-    `<td bgcolor="${color}" style="border-radius:6px"><a href="${esc(url)}" style="display:inline-block;padding:10px 22px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:6px">${esc(label)}</a></td></tr></table>`
+    `<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:8px auto"><tr>` +
+    `<td bgcolor="${ACCENT}" style="border-radius:6px"><a href="${esc(url)}" style="display:inline-block;padding:10px 22px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:6px">${esc(label)}</a></td></tr></table>`
   );
 }
 
@@ -151,26 +151,6 @@ function estimateLabel(e: Estimate): string {
   return e.today ? 'Today' : fmtDate(e.completionDate);
 }
 
-function estimateBlock(e: Estimate, html: boolean): string {
-  const schedule = e.days.map((d) => ({ label: fmtDate(d.date), value: d.emails }));
-  if (!html) {
-    return (
-      `ESTIMATE - not a guarantee.\nExpected completion: ${estimateLabel(e)} (UTC)\n` +
-      e.days.map((d) => `  ${fmtDate(d.date)}: ${num(d.emails)} emails`).join('\n') + '\n' +
-      `Based on a daily sending budget of ${num(e.capToday)} emails (warmup day ${e.warmupDay ?? 0}). ` +
-      `Pauses, retries, other campaigns and subscribers who leave can change this.\n`
-    );
-  }
-  return (
-    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 20px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px"><tr><td style="padding:16px">` +
-    `<p style="margin:0 0 8px"><span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.06em;background:#fef3c7;color:#92400e">ESTIMATE</span></p>` +
-    `<p style="margin:0 0 10px;font-size:14px;color:#78350f">Expected completion: <strong style="color:#78350f;font-size:16px">${esc(estimateLabel(e))}</strong> <span style="color:#a16207">(UTC)</span></p>` +
-    (schedule.length > 1 ? bars(schedule, AMBER) : '') +
-    `<p style="margin:0;font-size:12px;line-height:18px;color:#92400e">This is an estimate, not a guarantee. It assumes a daily sending budget of ${esc(num(e.capToday))} emails (warmup day ${e.warmupDay ?? 0}). ` +
-    `Pauses, retries, other campaigns and subscribers who leave can change it.</p></td></tr></table>`
-  );
-}
-
 export interface CampaignInfo {
   newsletterName: string;
   subject: string;
@@ -181,72 +161,72 @@ export interface CampaignInfo {
 
 const NO_REPLY = 'This is an automated message; replies are not monitored.';
 
+/** Which campaign and newsletter an email is about. */
+function context(i: CampaignInfo): string {
+  return rows([['Campaign', esc(i.subject)], ['Newsletter', esc(i.newsletterName)]]);
+}
+
+/** The two boxes shared by the launch and approval emails: how many, and when it should finish. */
+function targetStats(recipients: number, e: Estimate): string {
+  return stats([
+    { value: num(recipients), label: 'target recipients' },
+    { value: estimateLabel(e), label: 'estimated completion', color: AMBER },
+  ]);
+}
+
+function centered(html: string): string {
+  return `<p style="margin:8px 0 0;text-align:center;font-size:13px;line-height:20px;color:${SLATE}">${html}</p>`;
+}
+
 export function startedEmail(i: CampaignInfo & { recipients: number; estimate: Estimate; approvedBy?: string | null }): RenderedEmail {
   const subject = `Campaign launched: ${i.subject}`;
-  const e = i.estimate;
-  const body =
-    stats([
-      { value: num(i.recipients), label: 'recipients' },
-      { value: estimateLabel(e), label: 'estimated completion', color: AMBER },
-    ]) +
-    para('This is the estimate for the completion:') +
-    estimateBlock(e, true) +
-    (i.approvedBy ? para(`Approved by ${strong(i.approvedBy)}.`, 'font-size:14px') : '') +
-    para('You will receive another email with the final statistics about 3 hours after the last message has been sent.');
+  const label = estimateLabel(i.estimate);
+  const body = context(i) + targetStats(i.recipients, i.estimate) + (i.approvedBy ? centered(`Approved by ${strong(i.approvedBy)}.`) : '');
   const text =
     `Your campaign "${i.subject}" for ${i.newsletterName} has been launched.\n\n` +
-    `Recipients: ${num(i.recipients)}\n\n${estimateBlock(e, false)}\n` +
-    (i.approvedBy ? `Approved by ${i.approvedBy}.\n\n` : '') +
-    `You will receive another email with the final statistics about 3 hours after the last message has been sent.\n\n${NO_REPLY}\n`;
+    `Target recipients: ${num(i.recipients)}\nEstimated completion: ${label}\n` +
+    (i.approvedBy ? `\nApproved by ${i.approvedBy}.\n` : '') + `\n${NO_REPLY}\n`;
   return {
     subject, text,
-    html: layout({ subject, preheader: `Estimated completion: ${estimateLabel(e)} (UTC). ${num(i.recipients)} recipients.`, accent: ACCENT, logoCid: i.logoCid,
+    html: layout({ subject, preheader: `Estimated completion: ${label}. ${num(i.recipients)} recipients.`, accent: ACCENT, logoCid: i.logoCid,
       title: 'Your campaign has been launched', body, footer: NO_REPLY }),
   };
 }
 
 export function awaitingApprovalEmail(i: CampaignInfo & { recipients: number; estimate: Estimate; expiresAt: string }): RenderedEmail {
   const subject = `Awaiting approval: ${i.subject}`;
-  const expires = fmtDate(i.expiresAt);
+  const label = estimateLabel(i.estimate);
+  const expires = fmtDateTime(i.expiresAt);
   const body =
-    stats([
-      { value: num(i.recipients), label: 'recipients if approved now' },
-      { value: expires, label: 'approval expires', color: AMBER },
-    ]) +
-    para('If it is approved now, this is the estimate for the completion:') +
-    estimateBlock(i.estimate, true) +
-    (i.consoleUrl ? `<div style="text-align:center">${button(i.consoleUrl, 'Review and approve', ACCENT, true)}</div>` : '') +
-    para('You will be told when the campaign starts, or if it is declined or expires.', i.consoleUrl ? 'margin-top:16px' : '');
+    context(i) +
+    targetStats(i.recipients, i.estimate) +
+    (i.consoleUrl ? button(i.consoleUrl, 'Review and approve') : '') +
+    centered(`This campaign expires on ${esc(expires)}.`);
   const text =
     `Your campaign "${i.subject}" for ${i.newsletterName} requires approval and will not be sent until a console administrator approves it.\n\n` +
-    `Recipients if approved now: ${num(i.recipients)}\nApproval expires: ${expires}\n\n${estimateBlock(i.estimate, false)}\n` +
+    `Target recipients: ${num(i.recipients)}\nEstimated completion: ${label}\n\n` +
     (i.consoleUrl ? `Review and approve: ${i.consoleUrl}\n\n` : '') +
-    `You will be told when the campaign starts, or if it is declined or expires.\n\n${NO_REPLY}\n`;
+    `This campaign expires on ${expires}.\n\n${NO_REPLY}\n`;
   return {
     subject, text,
     html: layout({ subject, preheader: `Waiting for an administrator to approve it. Expires ${expires}.`, accent: AMBER, logoCid: i.logoCid,
-      badge: { label: 'APPROVAL NEEDED', bg: '#fef3c7', fg: '#92400e', align: 'right' }, title: 'Your campaign requires approval', body, footer: NO_REPLY }),
+      badge: { label: 'APPROVAL NEEDED', bg: '#fef3c7', fg: '#92400e' }, title: 'Your campaign requires approval', body, footer: NO_REPLY }),
   };
 }
 
-export function declinedEmail(i: CampaignInfo & { kind: 'rejected' | 'expired'; decidedBy?: string | null; note?: string | null }): RenderedEmail {
-  const rejected = i.kind === 'rejected';
-  const subject = `${rejected ? 'Campaign declined' : 'Campaign expired'}: ${i.subject}`;
+export function declinedEmail(i: CampaignInfo & { decidedBy?: string | null; note?: string | null }): RenderedEmail {
+  const subject = `Campaign declined: ${i.subject}`;
   const reason = i.note?.trim();
   const body =
-    para(rejected
-      ? `Your campaign ${strong(i.subject)} for ${strong(i.newsletterName)} was declined${i.decidedBy ? ` by ${strong(i.decidedBy)}` : ''}. It was not sent to any subscriber.`
-      : `Your campaign ${strong(i.subject)} for ${strong(i.newsletterName)} was not approved in time and has expired. It was not sent to any subscriber.`) +
+    para(`Your campaign ${strong(i.subject)} for ${strong(i.newsletterName)} was declined${i.decidedBy ? ` by ${strong(i.decidedBy)}` : ''}.`) +
     (reason ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td class="box" style="padding:12px 14px;background:#f8fafc;border-left:4px solid ${RED};font-size:14px;color:#334155">${esc(reason)}</td></tr></table>` : '') +
-    para('To send it, email the campaign again.');
-  const text = rejected
-    ? `Your campaign "${i.subject}" for ${i.newsletterName} was declined${i.decidedBy ? ` by ${i.decidedBy}` : ''}. It was not sent to any subscriber.\n${reason ? `\nReason: ${reason}\n` : ''}\nTo send it, email the campaign again.\n\n${NO_REPLY}\n`
-    : `Your campaign "${i.subject}" for ${i.newsletterName} was not approved in time and has expired. It was not sent to any subscriber.\n\nTo send it, email the campaign again.\n\n${NO_REPLY}\n`;
+    para('You may try again.');
+  const text =
+    `Your campaign "${i.subject}" for ${i.newsletterName} was declined${i.decidedBy ? ` by ${i.decidedBy}` : ''}.\n${reason ? `\nReason: ${reason}\n` : ''}\nYou may try again.\n\n${NO_REPLY}\n`;
   return {
     subject, text,
-    html: layout({ subject, preheader: 'The campaign was not sent.', accent: rejected ? RED : '#94a3b8', logoCid: i.logoCid,
-      badge: { label: rejected ? 'DECLINED' : 'EXPIRED', bg: rejected ? '#fee2e2' : '#f1f5f9', fg: rejected ? '#991b1b' : '#475569' },
-      title: rejected ? 'Your campaign was declined' : 'Your campaign expired', body, footer: NO_REPLY }),
+    html: layout({ subject, preheader: 'The campaign was not sent.', accent: RED, logoCid: i.logoCid,
+      badge: { label: 'DECLINED', bg: '#fee2e2', fg: '#991b1b' }, title: 'Your campaign was declined', body, footer: NO_REPLY }),
   };
 }
 
@@ -296,7 +276,7 @@ export function completedEmail(i: CompletedInput): RenderedEmail {
     ...(s.downloads ? [['Attachment downloads', num(s.downloads)] as [string, string]] : []),
   ]);
   const perDay = s.perDay.length > 1
-    ? heading('Sent per day (UTC)') + bars(s.perDay.map((d) => ({ label: fmtDate(d.date), value: d.sent })), accent)
+    ? heading('Sent per day') + bars(s.perDay.map((d) => ({ label: fmtDate(d.date), value: d.sent })), accent)
     : '';
   const body =
     para(allFailed
@@ -315,7 +295,7 @@ export function completedEmail(i: CompletedInput): RenderedEmail {
       ...(i.approvedBy ? [['Approved by', esc(i.approvedBy)] as [string, string]] : []),
     ]) +
     note(`Figures as of ${esc(fmtDateTime(i.statsAt))}, about 3 hours after the last message. Bounces and engagement can still change.`) +
-    (i.consoleUrl ? button(i.consoleUrl, 'View full statistics in the console', accent) : '');
+    (i.consoleUrl ? button(i.consoleUrl, 'View full statistics in the console') : '');
   const text =
     `Your campaign "${i.subject}" for ${i.newsletterName} ${allFailed ? 'finished, but no message could be sent' : 'has been sent to all recipients'}.\n\n` +
     `DELIVERY\n` + lines.map(([k, v]) => `  ${k}: ${v}`).join('\n') + '\n' +
@@ -326,7 +306,7 @@ export function completedEmail(i: CompletedInput): RenderedEmail {
         (s.topLinks.length ? `\nTOP LINKS\n${s.topLinks.map((l) => `  ${l.clicks} x ${l.url}`).join('\n')}\n` : '')
       : '') +
     `\nOTHER\n  Unsubscribes: ${s.unsubscribes}\n  Spam complaints: ${s.complaints}\n` + (s.downloads ? `  Attachment downloads: ${s.downloads}\n` : '') +
-    (s.perDay.length > 1 ? `\nSENT PER DAY (UTC)\n${s.perDay.map((d) => `  ${fmtDate(d.date)}: ${num(d.sent)}`).join('\n')}\n` : '') +
+    (s.perDay.length > 1 ? `\nSENT PER DAY\n${s.perDay.map((d) => `  ${fmtDate(d.date)}: ${num(d.sent)}`).join('\n')}\n` : '') +
     `\nTIMELINE\n  Started: ${fmtDateTime(i.startedAt)}\n  Finished: ${fmtDateTime(i.completedAt)}\n` + (i.approvedBy ? `  Approved by: ${i.approvedBy}\n` : '') +
     `\nFigures as of ${fmtDateTime(i.statsAt)}, about 3 hours after the last message. Bounces and engagement can still change.\n` +
     (i.consoleUrl ? `\nFull statistics: ${i.consoleUrl}\n` : '') + `\n${NO_REPLY}\n`;

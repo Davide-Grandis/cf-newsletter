@@ -158,12 +158,13 @@ test('requests that do not come from the console, or from users who cannot decid
   assert.equal(f.row('SELECT approval_state FROM campaigns').approval_state, 'pending');
 });
 
-test('a pending campaign expires and its author is told; an expired campaign cannot be approved', async () => {
+test('a pending campaign expires without any email; an expired campaign cannot be approved', async () => {
   const f = fixture();
   f.pendingCampaign('c1', "datetime('now', '-1 minute')");
   await f.sweep();
   assert.deepEqual({ ...f.row('SELECT status, approval_state FROM campaigns') }, { status: 'failed', approval_state: 'expired' });
-  assert.ok(f.subjects('author@example.org').some((s) => /^Campaign expired:/.test(s)));
+  await f.sweep();
+  assert.equal(f.mails.length, 0, 'No email when a campaign expires');
   assert.equal((await f.call('POST', '/api/campaigns/c1/approve')).status, 409);
 });
 

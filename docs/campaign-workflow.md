@@ -37,7 +37,7 @@ started:
 3. **Approve and send** starts the campaign: its recipients are the subscribers
    at that moment, and it queues behind campaigns released earlier. **Reject**
    tells the author, with an optional reason.
-4. A campaign not approved within 7 days expires and the author is told.
+4. A campaign not approved within 7 days expires. Nothing is sent and nobody is emailed.
 
 It can be required for every newsletter by a super admin (**Settings -> Email
 ingestion -> Campaign workflow**), in which case newsletters cannot turn it off,

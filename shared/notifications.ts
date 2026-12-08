@@ -168,14 +168,13 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
     if (out === 'retry') await unclaim(c.id, 'approval_notified_at');
   }
 
-  // 2. Declined or expired: tell the author.
+  // 2. Declined: tell the author. An expired campaign is not announced.
   const declined = await db
-    .prepare(`SELECT ${COLUMNS} ${FROM} WHERE c.approval_state IN ('rejected','expired') AND c.approval_outcome_notified_at IS NULL AND c.notify_author = 1`)
+    .prepare(`SELECT ${COLUMNS} ${FROM} WHERE c.approval_state = 'rejected' AND c.approval_outcome_notified_at IS NULL AND c.notify_author = 1`)
     .all<Row>();
   for (const c of declined.results ?? []) {
     if (!(await claim(c.id, 'approval_outcome_notified_at'))) continue;
-    const kind = c.approval_state === 'rejected' ? 'rejected' : 'expired';
-    const out = await deliver(author(c), (logoCid) => declinedEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, kind, decidedBy: c.approval_decided_by, note: c.approval_note }), c, c.approval_requested_at ?? c.created_at, threading(c));
+    const out = await deliver(author(c), (logoCid) => declinedEmail({ newsletterName: c.newsletter_name ?? 'Newsletter', subject: c.subject, logoCid, decidedBy: c.approval_decided_by, note: c.approval_note }), c, c.approval_requested_at ?? c.created_at, threading(c));
     if (out === 'retry') await unclaim(c.id, 'approval_outcome_notified_at');
   }
 

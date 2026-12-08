@@ -64,8 +64,7 @@ test('every email is escaped, carries the logo, and has a plain-text twin', () =
   const mails = [
     startedEmail({ ...info, recipients: 1000, estimate }),
     awaitingApprovalEmail({ ...info, recipients: 1000, estimate, expiresAt: '2026-12-14 10:00:00' }),
-    declinedEmail({ ...info, kind: 'rejected', decidedBy: 'root@example.com', note: '<i>no</i>' }),
-    declinedEmail({ ...info, kind: 'expired' }),
+    declinedEmail({ ...info, decidedBy: 'root@example.com', note: '<i>no</i>' }),
     completedEmail({ ...info, stats, startedAt: '2026-12-07 10:00:00', completedAt: '2026-12-08 10:00:00', statsAt: '2026-12-08 13:00:00', trackingOn: true }),
   ];
   for (const m of mails) {
@@ -76,12 +75,15 @@ test('every email is escaped, carries the logo, and has a plain-text twin', () =
   }
 });
 
-test('the start and approval emails mark the date as an estimate', () => {
+test('the launch and approval emails give an estimated completion date and never show a timezone', () => {
   const started = startedEmail({ ...info, recipients: 1000, estimate });
-  assert.match(started.html, /ESTIMATE/);
-  assert.match(started.text, /ESTIMATE - not a guarantee/);
-  assert.match(started.html, /(Today|[A-Z][a-z]{2} \d{1,2}, 20\d\d)/);
-  assert.match(awaitingApprovalEmail({ ...info, recipients: 1, estimate, expiresAt: '2026-12-14 10:00:00' }).text, /ESTIMATE - not a guarantee/);
+  const awaiting = awaitingApprovalEmail({ ...info, recipients: 1000, estimate, expiresAt: '2026-12-14 10:00:00' });
+  for (const m of [started, awaiting]) {
+    assert.match(m.html, /estimated completion/);
+    assert.match(m.text, /Estimated completion: (Today|[A-Z][a-z]{2} \d{1,2}, 20\d\d)/);
+    assert.match(m.html, /target recipients/);
+    assert.ok(!/UTC|ESTIMATE/.test(m.html + m.text), 'No timezone and no estimate diagram');
+  }
 });
 
 test('the completion email reports delivery and, only when tracking is on, engagement', () => {
@@ -102,26 +104,46 @@ test('the built-in notification logo is the console favicon', () => {
   assert.equal(DEFAULT_LOGO_BASE64, readFileSync(resolve(root, 'web/public/favicon.png')).toString('base64'));
 });
 
-test('the approval email to the author has a right-aligned badge, a centred review button and a short expiry date', () => {
+test('the approval email has a right-aligned badge, a centred orange button and the expiry below it', () => {
   const m = awaitingApprovalEmail({ ...info, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' });
   assert.match(m.html, /text-align:right[^>]*><span[^>]*>APPROVAL NEEDED/);
   assert.match(m.html, /Your campaign requires approval/);
-  assert.match(m.html, /align="center"[^>]*>.*Review and approve/s);
-  assert.ok(m.html.includes('Dec 15, 2026') && !/Tue|Wed/.test(m.html.slice(m.html.indexOf('approval expires') - 200, m.html.indexOf('approval expires'))));
-  assert.ok(!/was received|For security|Review the content/.test(m.html + m.text));
-  assert.ok(!awaitingApprovalEmail({ ...info, consoleUrl: undefined, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' }).html.includes('Review and approve'));
+  assert.match(m.html, /align="center"[^>]*>.*Review and approve.*This campaign expires on Dec 15, 2026, 15:57\./s);
+  assert.ok(m.html.includes('bgcolor="#ea580c"'));
+  assert.ok(m.html.indexOf('estimated completion') < m.html.indexOf('Review and approve'), 'Completion comes before the button');
+  assert.ok(!/You will be told|was received|For security|Review the content|approval expires/.test(m.html + m.text));
+  const noButton = awaitingApprovalEmail({ ...info, consoleUrl: undefined, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' });
+  assert.ok(!noButton.html.includes('Review and approve') && noButton.html.includes('This campaign expires on'));
 });
 
-test('the launch and approval emails share one layout; only the approval one has a badge and a button', () => {
-  const launched = startedEmail({ ...info, recipients: 3, estimate });
-  const approval = awaitingApprovalEmail({ ...info, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' });
+test('the launch email shares the approval layout without a badge or a button', () => {
+  const launched = startedEmail({ ...info, recipients: 3, estimate, approvedBy: 'root@example.com' });
   assert.match(launched.html, /Your campaign has been launched/);
-  assert.ok(!launched.html.includes('letter-spacing:.04em'), 'No badge above the title');
-  assert.ok(approval.html.includes('letter-spacing:.04em'));
-  assert.ok(!launched.html.includes('Review and approve') && !/<a href=/.test(launched.html), 'No button or link at all');
-  for (const m of [launched, approval]) {
-    assert.match(m.html, /ESTIMATE/);
-    assert.ok(!/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/.test(m.html + m.text), 'No weekday');
+  assert.ok(!launched.html.includes('letter-spacing:.04em'), 'No badge');
+  assert.ok(!/<a href=/.test(launched.html), 'No button or link');
+  assert.ok(!/final statistics|Mon|Tue|Wed|Thu|Fri|Sat|Sun/.test(launched.html + launched.text));
+  assert.match(launched.html, /Approved by/);
+});
+
+test('declined emails say you may try again, with the badge on the right', () => {
+  for (const note of ['Wrong list', null]) {
+    const m = declinedEmail({ ...info, decidedBy: 'root@example.com', note });
+    assert.match(m.html, /text-align:right[^>]*><span[^>]*>DECLINED/);
+    assert.match(m.html + m.text, /You may try again\./);
+    assert.ok(!/not sent to any subscriber|email the campaign again/.test(m.html + m.text));
   }
-  assert.ok(launched.html.indexOf('recipients') < launched.html.indexOf('ESTIMATE') && approval.html.indexOf('recipients') < approval.html.indexOf('ESTIMATE'));
+});
+
+test('the completion email has a centred orange button and no timezone', () => {
+  const m = completedEmail({ ...info, stats, startedAt: '2026-12-07 10:00:00', completedAt: '2026-12-08 10:00:00', statsAt: '2026-12-08 13:00:00', trackingOn: true });
+  assert.ok(m.html.includes('bgcolor="#ea580c"') && /align="center"/.test(m.html));
+  assert.match(m.html, /text-align:right[^>]*><span[^>]*>CAMPAIGN COMPLETED/);
+  assert.ok(!/UTC/.test(m.html + m.text));
+});
+
+test('the launch and approval emails name the campaign and the newsletter, escaped', () => {
+  for (const m of [startedEmail({ ...info, recipients: 3, estimate }), awaitingApprovalEmail({ ...info, recipients: 3, estimate, expiresAt: '2026-12-15 15:57:00' })]) {
+    assert.match(m.html, /Campaign<\/td>[\s\S]*&lt;script&gt;alert\(1\)&lt;\/script&gt; Launch/);
+    assert.match(m.html, /Newsletter<\/td>[\s\S]*Acme &lt;News&gt;/);
+  }
 });
