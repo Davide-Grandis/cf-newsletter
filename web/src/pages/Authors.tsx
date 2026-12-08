@@ -289,14 +289,11 @@ function ApprovalCard({
   };
   return (
     <div className={`rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-900 ${noAuthors ? 'opacity-60' : ''}`}>
-      <h2 className="text-base font-medium">Campaign approval</h2>
+      <h2 className="text-base font-medium">Campaign security</h2>
       <div className="mt-3 space-y-3">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-sm font-medium">Require approval before sending</div>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              A newsletter admin or super admin must confirm each campaign in the console before it is sent.
-            </p>
+            <div className="text-sm font-medium">Require approval to start</div>
           </div>
           <Toggle on={approvalOn} busy={disabled} onChange={change} />
         </div>

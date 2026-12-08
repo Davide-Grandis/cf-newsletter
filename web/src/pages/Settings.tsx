@@ -108,11 +108,9 @@ const TABS: Tab[] = [
     label: 'Email ingestion',
     sections: [
   {
-    title: 'Campaign workflow',
-    description:
-      'Optional control for what happens when an author starts a campaign. Off by default.',
+    title: 'Campaign security',
     fields: [
-      { key: 'CAMPAIGN_APPROVAL_REQUIRED', label: 'Require approval for all campaigns', help: 'A newsletter admin or super admin must confirm each campaign in the console before it is started.', type: 'boolean', hideKey: true, hideSource: true },
+      { key: 'CAMPAIGN_APPROVAL_REQUIRED', label: 'Require approval for all campaigns', help: 'A newsletter admin or super admin must confirm each campaign in the console to start it. Off by default.', type: 'boolean', hideKey: true, hideSource: true },
     ],
   },
   {
