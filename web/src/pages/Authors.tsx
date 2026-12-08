@@ -273,7 +273,7 @@ function ApprovalCard({
   const noAuthors = authorCount === 0;
   const disabled = !canEdit || globalApproval || noAuthors || saving;
   const hint = globalApproval
-    ? 'Required for all newsletters by a super admin.'
+    ? null
     : noAuthors
       ? 'Add at least one author to configure approval.'
       : !canEdit
@@ -300,6 +300,9 @@ function ApprovalCard({
           </div>
           <Toggle on={approvalOn} busy={disabled} onChange={change} />
         </div>
+        {globalApproval && (
+          <p className="text-right text-xs italic text-slate-500 dark:text-slate-400">Enabled globally, cannot be disabled</p>
+        )}
       </div>
       {hint && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">{hint}</p>}
       {err && <p className="mt-3 text-xs text-red-600">{err}</p>}
