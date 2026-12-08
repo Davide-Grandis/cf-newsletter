@@ -64,9 +64,9 @@ function layout(l: Layout): string {
     : '';
   return (
     `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-    `<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(l.subject)}</title>` +
+    `<meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light"><title>${esc(l.subject)}</title>` +
     `<style>@media (max-width:520px){.outer{padding:16px 8px!important}.card{padding:20px!important}.stat{display:block!important;width:100%!important;box-sizing:border-box}}` +
-    `@media (prefers-color-scheme:dark){body,.bg{background:#0f172a!important}.card{background:#1e293b!important;border-color:#334155!important}.t1{color:#f1f5f9!important}.t2{color:#cbd5e1!important}.box{background:#0f172a!important;border-color:#334155!important}}</style></head>` +
+    `</style></head>` +
     `<body class="bg" style="margin:0;padding:0;background:#f1f5f9">` +
     `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">${esc(l.preheader)}</div>` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bg" style="background:#f1f5f9"><tr><td class="outer" align="center" style="padding:32px 16px">` +

@@ -71,6 +71,7 @@ test('every email is escaped, carries the logo, and has a plain-text twin', () =
   for (const m of mails) {
     assert.ok(!m.html.includes('<script>'), 'Author-controlled text is escaped');
     assert.ok(m.html.includes('cid:logo'));
+    assert.ok(!m.html.includes('prefers-color-scheme'), 'One light layout everywhere');
     assert.ok(m.text.length > 50 && !/<\/?(p|td|table)/.test(m.text));
   }
 });
