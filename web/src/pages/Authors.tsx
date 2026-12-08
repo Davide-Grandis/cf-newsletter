@@ -293,7 +293,10 @@ function ApprovalCard({
       <div className="mt-3 space-y-3">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="text-sm font-medium">Require approval to start</div>
+            <div className="text-sm font-medium">Require approval before sending</div>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              A newsletter admin or super admin must confirm each campaign in the console before it is sent.
+            </p>
           </div>
           <Toggle on={approvalOn} busy={disabled} onChange={change} />
         </div>
