@@ -119,6 +119,8 @@ export interface Campaign {
   bounce_count: number;
   link_mode: 0 | 1;
   created_at: string;
+  // When the campaign started sending (null while it waits for approval, or if it was never approved).
+  started_at?: string | null;
   // Campaign list only: time of the last send of a finished campaign; null otherwise.
   completed_at?: string | null;
   attachment_total_bytes?: number;

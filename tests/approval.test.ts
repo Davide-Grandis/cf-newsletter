@@ -234,3 +234,23 @@ test('authors are told about campaigns created since this feature, and never abo
   await f.sweep();
   assert.equal(f.mails.length, 1, 'Nothing is sent twice');
 });
+
+test('a campaign awaiting approval shows the subscribers it would reach and no start time until it is released', async () => {
+  const f = fixture();
+  f.addSubscribers(3);
+  f.sqlite.prepare("UPDATE subscribers SET status = 'unsubscribed' WHERE email = 's3@example.net'").run();
+  f.pendingCampaign();
+  const listed = async () => ((await f.call('GET', '/api/campaigns')).body.items as Array<Record<string, any>>)[0]!;
+  const detail = async () => (await f.call('GET', '/api/campaigns/c1')).body.campaign as Record<string, any>;
+  assert.deepEqual({ r: (await listed()).total_recipients, s: (await listed()).started_at, st: (await listed()).status }, { r: 2, s: null, st: 'pending' });
+  assert.equal((await detail()).total_recipients, 2);
+  assert.equal((await f.call('POST', '/api/campaigns/c1/approve')).status, 200);
+  assert.equal((await listed()).started_at, null, 'Approved but not yet released');
+  await f.drain();
+  const started = await listed();
+  assert.equal(started.total_recipients, 2);
+  assert.equal(started.started_at, f.row('SELECT released_at FROM campaigns').released_at, 'The start is the approval release');
+  f.sqlite.exec("INSERT INTO campaigns (id, newsletter_id, subject, sent_by, status, approval_state) VALUES ('r1', 'nl', 'Declined', 'a@example.org', 'failed', 'rejected')");
+  const all = (await f.call('GET', '/api/campaigns')).body.items as Array<Record<string, any>>;
+  assert.equal(all.find((c) => c.id === 'r1')!.started_at, null, 'Never started');
+});

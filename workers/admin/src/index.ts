@@ -101,6 +101,19 @@ const CAMPAIGN_STATUS_SQL =
   "CASE WHEN c.approval_state IN ('pending','approved','rejected','expired') THEN c.approval_state " +
   "WHEN c.status = 'sending' AND c.delivery_state IS NOT NULL THEN c.delivery_state ELSE c.status END";
 
+// Recipients of a campaign. One that waits for approval (or was approved but
+// not yet released) has none recorded, so it shows the subscribers it would go
+// to now; every other campaign shows its recorded total.
+const CAMPAIGN_RECIPIENTS_SQL =
+  "CASE WHEN c.approval_state IN ('pending','approved') THEN " +
+  "(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = c.newsletter_id AND s.status = 'active' AND s.confirm_token IS NULL) " +
+  "ELSE c.total_recipients END";
+
+// When a campaign started sending: its release (approval time, for approved
+// campaigns), and nothing while it waits for approval or if it was never approved.
+const CAMPAIGN_STARTED_SQL =
+  "CASE WHEN c.approval_state IN ('pending','approved','rejected','expired') THEN NULL ELSE COALESCE(c.released_at, c.created_at) END";
+
 const BRANDING_LOGO_KEY = 'branding/logo';
 const MAX_BRANDING_LOGO_BYTES = 256 * 1024;
 
@@ -2043,7 +2056,8 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       env.DB
         .prepare(
           `SELECT c.id, c.newsletter_id, n.name AS newsletter_name, c.subject, ${CAMPAIGN_STATUS_SQL} AS status, c.delivery_state, ` +
-            `c.total_recipients, c.sent_count, c.failed_count, ` +
+            `${CAMPAIGN_RECIPIENTS_SQL} AS total_recipients, c.sent_count, c.failed_count, ` +
+            `${CAMPAIGN_STARTED_SQL} AS started_at, ` +
             `c.attachment_count, c.link_mode, c.created_at, ` +
             `c.completed_at, c.approval_state, c.approval_expires_at, ` +
             `(SELECT COUNT(*) FROM sends s WHERE s.campaign_id = c.id AND s.status = 'bounced') AS bounce_count ` +
@@ -2090,7 +2104,8 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       const campaign = await env.DB
         .prepare(
           `SELECT c.id, c.newsletter_id, n.name AS newsletter_name, c.subject, ${CAMPAIGN_STATUS_SQL} AS status, c.delivery_state, ` +
-            'c.total_recipients, c.sent_count, c.failed_count, ' +
+            `${CAMPAIGN_RECIPIENTS_SQL} AS total_recipients, c.sent_count, c.failed_count, ` +
+            `${CAMPAIGN_STARTED_SQL} AS started_at, ` +
             'c.attachment_count, c.attachment_total_bytes, c.link_mode, c.sent_by, c.created_at, ' +
             'c.approval_state, c.approval_requested_at, c.approval_expires_at, c.approval_decided_by, c.approval_decided_at, c.approval_note, c.notify_author, c.released_at, ' +
             // Delivery progress (shared/dispatch.ts): recipients released by the

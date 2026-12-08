@@ -84,7 +84,7 @@ export default function Campaigns() {
                   <td className="px-4 py-2 text-right text-emerald-700 dark:text-emerald-400">{c.sent_count}</td>
                   <td className="px-4 py-2 text-right text-red-700 dark:text-red-400">{c.failed_count}</td>
                   <td className="px-4 py-2 text-right text-amber-700 dark:text-amber-400">{c.bounce_count || '—'}</td>
-                  <td className="px-4 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{fmtDate(c.created_at)}</td>
+                  <td className="px-4 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{fmtDate(c.started_at) || '—'}</td>
                   <td className="px-4 py-2 whitespace-nowrap text-slate-500 dark:text-slate-400">{fmtDate(c.completed_at) || '—'}</td>
                 </tr>
               ))}
