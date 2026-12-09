@@ -334,8 +334,8 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
       <div className="overflow-x-auto bg-white border border-slate-200 rounded dark:bg-slate-900 dark:border-slate-800">
         <table className="w-full min-w-[66rem] table-fixed text-sm">
           <colgroup>
-            <col style={{ width: '23.5rem' }} /><col style={{ width: '11rem' }} /><col />
-            <col style={{ width: '5.5rem' }} /><col style={{ width: '5.5rem' }} /><col style={{ width: '5.5rem' }} /><col style={{ width: '2.5rem' }} />
+            <col style={{ width: '17.625rem' }} /><col style={{ width: '12.175rem' }} /><col />
+            <col style={{ width: '6.675rem' }} /><col style={{ width: '6.675rem' }} /><col style={{ width: '6.675rem' }} /><col style={{ width: '2.5rem' }} />
           </colgroup>
           <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
             <tr>
@@ -349,7 +349,7 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
                 <td className={`${td} overflow-hidden`}>
                   <span className="flex min-w-0 items-center gap-2.5">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${dot[c.status]}`} title={c.status} aria-label={c.status} />
-                    <span className="min-w-0 max-w-[21rem] truncate font-medium" title={c.name}>{c.name}</span>
+                    <span className="min-w-0 max-w-[15.75rem] truncate font-medium" title={c.name}>{c.name}</span>
                     {c.status !== 'active' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{c.status}</span>}
                   </span>
                 </td>
