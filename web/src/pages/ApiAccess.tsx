@@ -81,10 +81,7 @@ function TokenCreatedPage({ secret, onDone }: { secret: Secret; onDone: () => vo
             {'  '}<span className={flag}>-H</span> <span className={str}>&quot;CF-Access-Client-Secret: {secret.client_secret}&quot;</span>
           </pre>
         </div>
-        <div className="space-y-3">
-          <a href={DOCS_URL} target="_blank" rel="noreferrer" className="inline-block text-sm text-sky-600 underline dark:text-sky-400">API documentation</a>
-          <div><button type="button" className={button} onClick={onDone}>View all API tokens</button></div>
-        </div>
+        <div className="flex justify-end"><button type="button" className={button} onClick={onDone}>View all API tokens</button></div>
       </div>
     </section>
   );
