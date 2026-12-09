@@ -14,8 +14,8 @@ interface Status {
   checkedAt: number | null; checkError: string | null; activeJob: Job | null; jobs: Job[];
 }
 interface Intent { url: string; expiresAt: number; recovery: boolean }
-const button = 'rounded border border-slate-300 px-3 py-2 text-sm disabled:opacity-40 dark:border-slate-600';
-const primary = 'rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900';
+const button = 'rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-40 dark:border-slate-600';
+const primary = 'rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900';
 const card = 'rounded-lg border border-slate-200 p-4 space-y-4 dark:border-slate-700';
 
 // Release notices can be dismissed per version; a newer release shows again.

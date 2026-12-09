@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { PAGE_SIZE, Pagination } from '../components/Pagination';
+import { Pagination } from '../components/Pagination';
 
 type Level = 'read' | 'edit';
 interface Grant { scope: 'account' | 'newsletter'; newsletter_id?: string; newsletter_name?: string | null; level: Level }
@@ -23,7 +23,7 @@ interface Row { scope: 'account' | 'newsletter'; newsletter_id: string; level: L
 
 const DOCS_URL = 'https://developers.cf-newsletter.com';
 const button = 'rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-40 dark:border-slate-600';
-const primary = 'rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900';
+const primary = 'rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900';
 const input = 'rounded border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
 
 function describe(g: Grant): string {
@@ -102,7 +102,7 @@ function toRows(grants: Grant[]): Row[] {
 const toGrants = (rows: Row[]) => rows.map((r) => (r.scope === 'account' ? { scope: 'account', level: r.level } : { scope: 'newsletter', newsletter_id: r.newsletter_id, level: r.level }));
 
 const card = 'rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900/60';
-const footerButton = 'inline-flex h-9 w-36 items-center justify-center gap-2 rounded px-4 text-sm disabled:opacity-40';
+const footerButton = 'inline-flex h-8 w-32 items-center justify-center gap-2 rounded px-3 text-sm disabled:opacity-40';
 
 function Hourglass() {
   return (
@@ -258,6 +258,7 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
   );
 }
 
+const TOKENS_PER_PAGE = 5;
 const dateOf = (v: string) => new Date(v.replace(' ', 'T') + 'Z');
 const dot = { active: 'bg-emerald-500', disabled: 'bg-slate-400', expired: 'bg-red-500' };
 
@@ -322,23 +323,25 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
   clients: Client[]; busy: boolean; onEdit: (c: Client) => void; onToggle: (c: Client) => void; onRotate: (c: Client) => void; onRevoke: (c: Client) => void;
 }) {
   const [requested, setPage] = useState(0);
-  const page = Math.min(requested, Math.max(0, Math.ceil(clients.length / PAGE_SIZE) - 1));
-  const rows = clients.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
-  const th = 'whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium text-slate-500 dark:text-slate-400';
-  const td = 'px-4 py-3 align-middle';
+  const page = Math.min(requested, Math.max(0, Math.ceil(clients.length / TOKENS_PER_PAGE) - 1));
+  const rows = clients.slice(page * TOKENS_PER_PAGE, (page + 1) * TOKENS_PER_PAGE);
+  const th = 'whitespace-nowrap p-2 text-left';
+  const thWide = 'whitespace-nowrap px-4 py-2 text-left';
+  const td = 'p-2 align-middle';
+  const tdDate = 'whitespace-nowrap px-4 py-2 align-middle text-slate-500 dark:text-slate-400';
   return (
     <div className="space-y-3 p-4">
-      <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-        <table className="w-full min-w-[64rem] border-collapse text-sm">
-          <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-700">
+      <div className="overflow-x-auto bg-white border border-slate-200 rounded dark:bg-slate-900 dark:border-slate-800">
+        <table className="w-full min-w-[64rem] text-sm">
+          <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+            <tr>
               <th className={th}>Name</th><th className={th}>Client ID</th><th className={th}>Permissions</th>
-              <th className={th}>Last used</th><th className={th}>Created</th><th className={th}>Expires</th><th className={`${th} w-12`}><span className="sr-only">Actions</span></th>
+              <th className={thWide}>Last used</th><th className={thWide}>Created</th><th className={thWide}>Expires</th><th className={`${th} w-12`}><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             {rows.map((c) => (
-              <tr key={c.id} className="border-b border-dashed border-slate-200 last:border-b-0 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/40">
+              <tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50">
                 <td className={td}>
                   <span className="flex items-center gap-2.5">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${dot[c.status]}`} title={c.status} aria-label={c.status} />
@@ -358,9 +361,9 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
                     {c.grants.length > 1 && <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">+{c.grants.length - 1}</span>}
                   </span>
                 </td>
-                <td className={`${td} whitespace-nowrap`} title={c.last_used_at ? `${dateOf(c.last_used_at).toLocaleString()}${c.last_ip ? ` from ${c.last_ip}` : ''}` : 'Never used'}>{ago(c.last_used_at)}</td>
-                <td className={`${td} whitespace-nowrap`} title={`${dateOf(c.created_at).toLocaleString()} by ${c.created_by}`}>{ago(c.created_at)}</td>
-                <td className={`${td} whitespace-nowrap`} title={c.expires_at ? dateOf(c.expires_at).toLocaleString() : 'No expiration'}>{until(c.expires_at)}</td>
+                <td className={tdDate} title={c.last_used_at ? `${dateOf(c.last_used_at).toLocaleString()}${c.last_ip ? ` from ${c.last_ip}` : ''}` : 'Never used'}>{ago(c.last_used_at)}</td>
+                <td className={tdDate} title={`${dateOf(c.created_at).toLocaleString()} by ${c.created_by}`}>{ago(c.created_at)}</td>
+                <td className={tdDate} title={c.expires_at ? dateOf(c.expires_at).toLocaleString() : 'No expiration'}>{until(c.expires_at)}</td>
                 <td className={`${td} text-right`}>
                   <RowMenu client={c} busy={busy} onEdit={() => onEdit(c)} onToggle={() => onToggle(c)} onRotate={() => onRotate(c)} onRevoke={() => onRevoke(c)} />
                 </td>
@@ -369,7 +372,7 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
           </tbody>
         </table>
       </div>
-      <Pagination page={page} total={clients.length} itemCount={rows.length} onPage={setPage} />
+      <Pagination page={page} total={clients.length} itemCount={rows.length} pageSize={TOKENS_PER_PAGE} onPage={setPage} />
     </div>
   );
 }
