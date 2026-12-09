@@ -1,0 +1,2242 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "CF Newsletter API",
+    "version": "1.0.0",
+    "description": "Manage newsletters, their settings, authors and subscribers. Requests are authenticated with a Cloudflare Access service token created in the console under Settings -> API access: send its Client ID and Client Secret in the `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers.\n\nCreated with the product release 2.8.0 or later. The v1 contract only changes additively."
+  },
+  "servers": [
+    {
+      "url": "https://{console}/api/v1",
+      "description": "Your console",
+      "variables": {
+        "console": {
+          "default": "console.example.com",
+          "description": "The hostname of your console."
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "clientId": [],
+      "clientSecret": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Identity"
+    },
+    {
+      "name": "Newsletters"
+    },
+    {
+      "name": "Authors"
+    },
+    {
+      "name": "Subscribers"
+    }
+  ],
+  "paths": {
+    "/me": {
+      "get": {
+        "tags": [
+          "Identity"
+        ],
+        "operationId": "getMe",
+        "summary": "Describe the calling token",
+        "description": "Returns the token's name, expiry and grants. Useful to check that credentials work.",
+        "responses": {
+          "200": {
+            "description": "The token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters": {
+      "get": {
+        "tags": [
+          "Newsletters"
+        ],
+        "operationId": "listNewsletters",
+        "summary": "List newsletters",
+        "description": "Returns the newsletters the token can read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Filter by name or inbound address."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "inbound_address",
+                "subscriber_count",
+                "author_count",
+                "enabled"
+              ]
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of newsletters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsletterList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Newsletters"
+        ],
+        "operationId": "createNewsletter",
+        "summary": "Create a newsletter",
+        "description": "Requires an account-level Edit grant. The newsletter's Email Routing rule is created when routing automation is configured; otherwise `routing_warning` says what to do.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewsletterCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsletterCreated"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}": {
+      "get": {
+        "tags": [
+          "Newsletters"
+        ],
+        "operationId": "getNewsletter",
+        "summary": "Get a newsletter with all its settings",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The newsletter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Newsletter"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Newsletters"
+        ],
+        "operationId": "updateNewsletter",
+        "summary": "Update a newsletter's settings",
+        "description": "Send only the fields to change. `null` clears optional values such as `from_name`, `reply_to_address` and footers.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewsletterUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkRouting"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Newsletters"
+        ],
+        "operationId": "deleteNewsletter",
+        "summary": "Delete a newsletter",
+        "description": "Permanently deletes the newsletter with its authors and subscribers. Requires an account-level Edit grant and `?confirm=<newsletterId>`. Newsletters that have campaigns cannot be deleted.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "name": "confirm",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Must equal the newsletter id."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkRouting"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/authors": {
+      "get": {
+        "tags": [
+          "Authors"
+        ],
+        "operationId": "listAuthors",
+        "summary": "List authors",
+        "description": "Authors are the addresses allowed to send this newsletter by email.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Author"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Authors"
+        ],
+        "operationId": "createAuthor",
+        "summary": "Add an author",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorBasic"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/authors/export": {
+      "get": {
+        "tags": [
+          "Authors"
+        ],
+        "operationId": "exportAuthors",
+        "summary": "Export authors as CSV",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV file",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/authors/import": {
+      "post": {
+        "tags": [
+          "Authors"
+        ],
+        "operationId": "importAuthors",
+        "summary": "Import authors from CSV",
+        "description": "Columns: email, name. The first row is a header. Existing addresses are skipped.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              },
+              "example": "email,first name,last name\nada@example.com,Ada,Lovelace\n"
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "csv"
+                ],
+                "properties": {
+                  "csv": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "added": {
+                      "type": "integer"
+                    },
+                    "duplicated": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/authors/{email}": {
+      "get": {
+        "tags": [
+          "Authors"
+        ],
+        "operationId": "getAuthor",
+        "summary": "Get an author",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/email"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The author",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Author"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Authors"
+        ],
+        "operationId": "upsertAuthor",
+        "summary": "Create or update an author",
+        "description": "Idempotent: creates the author (201) or updates the name (200).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/email"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Author"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Author"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Authors"
+        ],
+        "operationId": "updateAuthor",
+        "summary": "Update an author's name",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/email"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Authors"
+        ],
+        "operationId": "deleteAuthor",
+        "summary": "Remove an author",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/email"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/subscribers": {
+      "get": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "listSubscribers",
+        "summary": "List subscribers",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/limit200"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/SubscriberStatus"
+            }
+          },
+          {
+            "name": "verified",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "bounces",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "0",
+                "gt0",
+                "hard",
+                "soft",
+                "block"
+              ]
+            },
+            "description": "Filter by bounce history."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Search email and names."
+          },
+          {
+            "name": "sort_key",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "email",
+                "first_name",
+                "last_name",
+                "status",
+                "verified",
+                "bounce_count",
+                "subscribed_at",
+                "id"
+              ]
+            }
+          },
+          {
+            "name": "sort_dir",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of subscribers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriberList"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "createSubscriber",
+        "summary": "Create or update a subscriber",
+        "description": "Upsert by email. Existing subscribers keep their status unless `status` is sent, so a sync never resubscribes someone who opted out.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriberInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscriber"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscriber"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/subscribers/export": {
+      "get": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "exportSubscribers",
+        "summary": "Export subscribers as CSV",
+        "description": "Accepts the same filters as the list endpoint.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/SubscriberStatus"
+            }
+          },
+          {
+            "name": "verified",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV file",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/subscribers/import": {
+      "post": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "importSubscribers",
+        "summary": "Import subscribers from CSV",
+        "description": "Columns are matched by header name (email, first name, last name, verified, date subscribed, tracking consent). Existing emails are skipped; rows without a first name are rejected. For syncing, prefer the bulk endpoint.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              },
+              "example": "email,first name,last name\nada@example.com,Ada,Lovelace\n"
+            },
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "csv"
+                ],
+                "properties": {
+                  "csv": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "added": {
+                      "type": "integer"
+                    },
+                    "duplicated": {
+                      "type": "integer"
+                    },
+                    "rejected": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/subscribers/bulk": {
+      "post": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "bulkUpsertSubscribers",
+        "summary": "Create or update up to 500 subscribers",
+        "description": "Each item follows the rules of `POST /subscribers`. Invalid items are reported in `failed` and do not stop the others.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Per-item outcome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/subscribers/by-email/{email}": {
+      "get": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "getSubscriberByEmail",
+        "summary": "Get a subscriber by email",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/email"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The subscriber",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscriber"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "upsertSubscriberByEmail",
+        "summary": "Create or update a subscriber by email",
+        "description": "Idempotent. `first_name` is required only when the subscriber does not exist yet.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/email"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriberUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscriber"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscriber"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "deleteSubscriberByEmail",
+        "summary": "Delete a subscriber by email",
+        "description": "Removes the subscriber and its history. To keep the record but stop emails, set `status` to `unsubscribed` instead.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/email"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/subscribers/{subscriberId}": {
+      "get": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "getSubscriber",
+        "summary": "Get a subscriber by id",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/subscriberId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The subscriber",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscriber"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "updateSubscriber",
+        "summary": "Update a subscriber by id",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/subscriberId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriberPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "deleteSubscriber",
+        "summary": "Delete a subscriber by id",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/subscriberId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/newsletters/{newsletterId}/subscribers/{subscriberId}/resend-confirmation": {
+      "post": {
+        "tags": [
+          "Subscribers"
+        ],
+        "operationId": "resendConfirmation",
+        "summary": "Resend the confirmation email",
+        "description": "For subscribers that have not verified their address.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/newsletterId"
+          },
+          {
+            "$ref": "#/components/parameters/subscriberId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "clientId": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "CF-Access-Client-Id"
+      },
+      "clientSecret": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "CF-Access-Client-Secret"
+      }
+    },
+    "parameters": {
+      "newsletterId": {
+        "name": "newsletterId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      "email": {
+        "name": "email",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "URL-encoded email address; matched case-insensitively."
+      },
+      "subscriberId": {
+        "name": "subscriberId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000,
+          "default": 20
+        }
+      },
+      "limit200": {
+        "name": "limit",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "default": 50
+        }
+      },
+      "cursor": {
+        "name": "cursor",
+        "in": "query",
+        "schema": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "description": "The `next_cursor` of the previous page."
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Error",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "BadRequest": {
+        "description": "The request is invalid (invalid_request, invalid_json, confirmation_required).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Missing, invalid, unknown or expired credentials (unauthorized, token_expired).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The token does not allow this operation (forbidden, client_disabled, api_disabled).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "The resource does not exist or is not visible to this token (not_found).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "The request conflicts with the current state (conflict).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "RateLimited": {
+        "description": "Too many requests; wait `Retry-After` seconds.",
+        "headers": {
+          "Retry-After": {
+            "schema": {
+              "type": "integer"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Ok": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "OkRouting": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "routing_warning": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when the Email Routing rule could not be updated automatically."
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "object",
+            "required": [
+              "code",
+              "message"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "examples": [
+                  "not_found"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "client_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "account",
+                    "newsletter"
+                  ]
+                },
+                "newsletter_id": {
+                  "type": "string"
+                },
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "edit"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "SubscriberStatus": {
+        "type": "string",
+        "enum": [
+          "active",
+          "unsubscribed",
+          "bounced",
+          "complained"
+        ]
+      },
+      "Newsletter": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "inbound_address": {
+            "type": "string",
+            "description": "Address authors email to publish a campaign."
+          },
+          "from_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sender address on the sending domain; null uses the default."
+          },
+          "from_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sender display name."
+          },
+          "reply_to_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_to_author": {
+            "type": "boolean",
+            "description": "Send replies to the author instead."
+          },
+          "footer_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "footer_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "footer_incoming": {
+            "type": "boolean",
+            "description": "Apply the footer to the incoming email body."
+          },
+          "mail_merge_enabled": {
+            "type": "boolean"
+          },
+          "mail_merge_incoming": {
+            "type": "boolean"
+          },
+          "mail_merge_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mail_merge_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Public subscribe page identifier."
+          },
+          "allow_public_signup": {
+            "type": "boolean"
+          },
+          "tracking_enabled": {
+            "type": "boolean"
+          },
+          "require_approval": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "subscriber_count": {
+            "type": "integer"
+          },
+          "active_count": {
+            "type": "integer"
+          },
+          "author_count": {
+            "type": "integer"
+          },
+          "campaign_count": {
+            "type": "integer"
+          }
+        }
+      },
+      "NewsletterList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Newsletter"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "NewsletterCreate": {
+        "type": "object",
+        "required": [
+          "name",
+          "inbound_address"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3
+          },
+          "inbound_address": {
+            "type": "string",
+            "format": "email"
+          },
+          "from_address": {
+            "type": "string"
+          },
+          "from_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_to_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_to_author": {
+            "type": "boolean"
+          },
+          "footer_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "footer_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "NewsletterCreated": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "inbound_address": {
+            "type": "string"
+          },
+          "from_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_to_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_to_author": {
+            "type": "boolean"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "routing_warning": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "NewsletterUpdate": {
+        "type": "object",
+        "description": "Any subset of these fields.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "inbound_address": {
+            "type": "string",
+            "format": "email"
+          },
+          "from_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_to_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reply_to_author": {
+            "type": "boolean"
+          },
+          "footer_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "footer_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "footer_incoming": {
+            "type": "boolean"
+          },
+          "mail_merge_enabled": {
+            "type": "boolean"
+          },
+          "mail_merge_incoming": {
+            "type": "boolean"
+          },
+          "mail_merge_html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mail_merge_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slug": {
+            "type": "string"
+          },
+          "allow_public_signup": {
+            "type": "boolean"
+          },
+          "tracking_enabled": {
+            "type": "boolean"
+          },
+          "require_approval": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Author": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          }
+        }
+      },
+      "AuthorBasic": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Subscriber": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string"
+          },
+          "first_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "full_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tracking_consent": {
+            "type": "boolean"
+          },
+          "tracking_consent_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SubscriberStatus"
+          },
+          "bounce_count": {
+            "type": "integer"
+          },
+          "hard_bounce_count": {
+            "type": "integer"
+          },
+          "soft_bounce_count": {
+            "type": "integer"
+          },
+          "last_bounce_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_bounce_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_bounce_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subscribed_at": {
+            "type": "string"
+          }
+        }
+      },
+      "SubscriberList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Subscriber"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Pass as `cursor` to get the next page; null on the last page."
+          }
+        }
+      },
+      "SubscriberUpdate": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "last_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tracking_consent": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "unsubscribed"
+            ]
+          }
+        }
+      },
+      "SubscriberInput": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/SubscriberUpdate"
+          },
+          {
+            "type": "object",
+            "required": [
+              "email"
+            ],
+            "properties": {
+              "email": {
+                "type": "string",
+                "format": "email"
+              }
+            }
+          }
+        ]
+      },
+      "SubscriberPatch": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string"
+          },
+          "last_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tracking_consent": {
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SubscriberStatus"
+          }
+        }
+      },
+      "BulkRequest": {
+        "type": "object",
+        "required": [
+          "subscribers"
+        ],
+        "properties": {
+          "subscribers": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/SubscriberInput"
+            }
+          }
+        }
+      },
+      "BulkResult": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "updated": {
+            "type": "integer"
+          },
+          "unchanged": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "index": {
+                  "type": "integer"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "error": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

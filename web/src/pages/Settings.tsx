@@ -6,6 +6,7 @@ import { useIdentity, type Identity } from '../auth';
 import SuperAdmins from './SuperAdmins';
 import Updates from './Updates';
 import TurnstileSettings from './TurnstileSettings';
+import ApiAccess from './ApiAccess';
 
 type FieldType = 'text' | 'number' | 'textarea' | 'boolean';
 
@@ -193,6 +194,7 @@ const TABS: Tab[] = [
   },
     ],
   },
+  { id: 'api', label: 'API access', topContent: <ApiAccess />, sections: [] },
   { id: 'updates', label: 'Updates', topContent: <Updates />, sections: [] },
 ];
 

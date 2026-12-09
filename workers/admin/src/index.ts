@@ -29,6 +29,8 @@ import { requestSweep } from '../../../shared/approval';
 import { reviewContent } from '../../../shared/link-review';
 import { consoleAccessEmail } from './access-email';
 import { verifiedAccessRequest } from './access-jwt';
+import { handleV1, levelFor, type ApiPrincipal } from './api-v1';
+import { handleApiAccess } from './api-access';
 import { sanitizeFooterHtml } from '../../../shared/footer';
 import { sanitizeMailMergeHtml, MAIL_MERGE_HTML_MAX, MAIL_MERGE_TEXT_MAX } from '../../../shared/mail-merge';
 import {
@@ -78,6 +80,7 @@ export interface Env {
   // if the token is unset, user CRUD still works and the API returns a warning.
   CF_ZT_API_TOKEN?: string; // secret — account token with "Zero Trust: Edit"
   ACCESS_ACCOUNT_ID?: string; // resolved from settings (Zero Trust lists are account-scoped)
+  ACCESS_AUD?: string; // resolved from settings (audience of the console's Access application)
   ACCESS_LIST_ID?: string; // resolved from settings (Zero Trust Emails list id)
   ALLOW_ADMIN_NEWSLETTER_CRUD?: string; // 'true' | 'false' (settings toggle)
   BRANDING_TEXT_COLOR?: string;
@@ -138,6 +141,12 @@ export default {
     // bearer token vs. a wrong URL.
     if (req.method === 'GET' && url.pathname === '/api/health') {
       return Response.json({ ok: true });
+    }
+
+    // Machine API: Access service tokens, accepted only on /api/v1 and only
+    // after their own strict verification (see api-v1.ts).
+    if (url.pathname === '/api/v1' || url.pathname.startsWith('/api/v1/')) {
+      return handleV1(req, env.DB, ctx, (request, principal) => handleApi(request, env, new URL(request.url), principal));
     }
 
     // Console API requests must carry Cloudflare Access's identity: the header
@@ -507,7 +516,7 @@ async function newslettersWithSoleAdmin(
   return out;
 }
 
-async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response> {
+async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPrincipal): Promise<Response> {
   const p = url.pathname;
   const m = req.method;
 
@@ -519,10 +528,24 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
   // Resolve the caller's role + newsletter scope. Access already proved the
   // identity; here we decide what they may do. An unprovisioned user (once the
   // system has a super_admin) is rejected.
-  const email = (req.headers.get('cf-access-authenticated-user-email') ?? '').toLowerCase();
-  const auth = await resolveUser(rawEnv.DB, email);
+  // A machine principal (API token) is only ever accepted for newsletter
+  // routes; its grants replace the role/scope lookup below.
+  if (principal && p !== '/api/newsletters' && !p.startsWith('/api/newsletters/')) return forbidden();
+  const email = principal ? `api:${principal.name}` : (req.headers.get('cf-access-authenticated-user-email') ?? '').toLowerCase();
+  const auth: Auth | null = principal
+    ? { email, role: 'admin', capability: 'read_only', newsletterIds: [...principal.newsletters.keys()] }
+    : await resolveUser(rawEnv.DB, email);
   if (!auth) return forbidden();
   const isSuper = auth.role === 'super_admin';
+  // Sees every newsletter: super admins and tokens with an account-level grant.
+  const seesAll = isSuper || principal?.account != null;
+  if (p === '/api/api-access' || p.startsWith('/api/api-access/')) {
+    if (!isSuper) return forbidden();
+    if (m !== 'GET' && (req.headers.get('origin') !== url.origin || req.headers.get('x-requested-with') !== 'XMLHttpRequest')) {
+      return Response.json({ error: 'API access changes must originate from this console.' }, { status: 403 });
+    }
+    return handleApiAccess(req, p, { db: rawEnv.DB, token: rawEnv.CF_ZT_API_TOKEN, account: env.ACCESS_ACCOUNT_ID, aud: env.ACCESS_AUD, actor: email });
+  }
   if (p === '/api/settings/turnstile') {
     if (!isSuper) return forbidden();
     const headers = { 'cache-control': 'no-store' };
@@ -577,9 +600,11 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
   // their assigned newsletters).
   const canEdit = isSuper || auth.capability === 'edit';
   // Creating/deleting newsletters additionally requires the global toggle, and
-  // only edit-capable admins qualify (a read-only admin never mutates).
-  const allowNlCrud = isSuper || (canEdit && env.ALLOW_ADMIN_NEWSLETTER_CRUD === 'true');
-  const canSeeNl = (id: string): boolean => isSuper || auth.newsletterIds.includes(id);
+  // only edit-capable admins qualify (a read-only admin never mutates). An API
+  // token is governed by its grants alone: account-level edit.
+  const allowNlCrud = principal ? principal.account === 'edit' : isSuper || (canEdit && env.ALLOW_ADMIN_NEWSLETTER_CRUD === 'true');
+  const canSeeNl = (id: string): boolean => principal ? levelFor(principal, id) !== null : isSuper || auth.newsletterIds.includes(id);
+  const canEditNl = (id: string): boolean => principal ? levelFor(principal, id) === 'edit' : canEdit;
 
   // -------- current user's UI preferences --------
 
@@ -1032,11 +1057,11 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     const sortColumn = sortColumns[url.searchParams.get('sort') ?? ''] ?? sortColumns.name;
     const sortDirection = url.searchParams.get('direction') === 'desc' ? 'DESC' : 'ASC';
     // Admins only see the newsletters they are assigned to; super admins see all.
-    if (!isSuper && auth.newsletterIds.length === 0) {
+    if (!seesAll && auth.newsletterIds.length === 0) {
       return Response.json({ items: [], total: 0, enabledTotal: 0, filteredTotal: 0, nextCursor: null });
     }
-    const scope = isSuper ? '' : `WHERE n.id IN (${inPlaceholders(auth.newsletterIds.length)})`;
-    const scopeBinds = isSuper ? [] : auth.newsletterIds;
+    const scope = seesAll ? '' : `WHERE n.id IN (${inPlaceholders(auth.newsletterIds.length)})`;
+    const scopeBinds = seesAll ? [] : auth.newsletterIds;
     const searchFilter = search
       ? "(n.name COLLATE NOCASE LIKE ? ESCAPE '\\' OR n.inbound_address COLLATE NOCASE LIKE ? ESCAPE '\\')"
       : '';
@@ -1139,7 +1164,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     // newsletter (via the toggle) is auto-assigned to it. Super admins assign
     // admins explicitly via the user-management API. TODO(step 4): require at
     // least one admin assignment when a super_admin creates a newsletter.
-    if (!isSuper) {
+    if (!isSuper && !principal) {
       statements.push(
         env.DB.prepare('INSERT OR IGNORE INTO admins_newsletters (email, newsletter_id) VALUES (?, ?)').bind(auth.email, id),
       );
@@ -1182,7 +1207,10 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
     // (settings, subscribers, authors, admin assignments). Read-only admins may
     // view but not change anything; super_admins and edit-admins pass. This is
     // the single choke point — individual sub-routes below assume edit access.
-    if (m !== 'GET' && !canEdit) return forbidden();
+    if (m !== 'GET' && !canEditNl(nid)) return forbidden();
+
+    // Newsletter admins are managed by people in the console, never by API tokens.
+    if (principal && (rest === '/admins' || rest.startsWith('/admins/'))) return Response.json({ error: 'not found' }, { status: 404 });
 
     // ---- admins assigned to this newsletter ----
     // Manage regular admins where they belong: on the newsletter. Listing is
@@ -1592,6 +1620,9 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
               'DELETE FROM newsletters WHERE id = ? AND NOT EXISTS (SELECT 1 FROM campaigns WHERE newsletter_id = ?)',
             )
             .bind(nid, nid),
+          env.DB
+            .prepare('DELETE FROM api_client_grants WHERE newsletter_id = ? AND NOT EXISTS (SELECT 1 FROM newsletters WHERE id = ?)')
+            .bind(nid, nid),
         ]);
         if (!results[1]?.meta?.changes) {
           const camp = await env.DB
@@ -1650,10 +1681,11 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       }
       if (m === 'PATCH') {
         const body = await req.json<{ name?: string | null }>();
-        await env.DB
+        const res = await env.DB
           .prepare('UPDATE authors SET name = ? WHERE newsletter_id = ? AND email = ?')
           .bind(body.name ?? null, nid, email)
           .run();
+        if (!res.meta?.changes) return Response.json({ error: 'not found' }, { status: 404 });
         return Response.json({ ok: true });
       }
     }
@@ -1679,7 +1711,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
       });
     }
     if (rest === '/authors/import' && m === 'POST') {
-      if (!canEdit) return forbidden();
+      if (!canEditNl(nid)) return forbidden();
       const ct = req.headers.get('content-type') ?? '';
       const text = ct.includes('application/json')
         ? (await req.json<{ csv: string }>()).csv
@@ -2006,6 +2038,9 @@ async function handleApi(req: Request, rawEnv: Env, url: URL): Promise<Response>
           binds.push(body.tracking_consent ? 1 : 0);
         }
         if (body.status) {
+          if (!['active', 'unsubscribed', 'bounced', 'complained'].includes(body.status)) {
+            return Response.json({ error: "status must be 'active', 'unsubscribed', 'bounced' or 'complained'" }, { status: 400 });
+          }
           sets.push('status = ?');
           binds.push(body.status);
           if (body.status === 'unsubscribed') { sets.push("unsubscribed_at = datetime('now')"); sets.push('verified = 0'); }
