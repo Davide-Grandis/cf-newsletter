@@ -325,27 +325,31 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
   const [requested, setPage] = useState(0);
   const page = Math.min(requested, Math.max(0, Math.ceil(clients.length / TOKENS_PER_PAGE) - 1));
   const rows = clients.slice(page * TOKENS_PER_PAGE, (page + 1) * TOKENS_PER_PAGE);
-  const th = 'whitespace-nowrap p-2 text-left';
-  const thWide = 'whitespace-nowrap px-4 py-2 text-left';
-  const td = 'p-2 align-middle';
-  const tdDate = 'whitespace-nowrap px-4 py-2 align-middle text-slate-500 dark:text-slate-400';
+  const th = 'whitespace-nowrap px-2 py-2 text-left';
+  const thWide = th;
+  const td = 'px-2 py-2 align-middle';
+  const tdDate = 'whitespace-nowrap px-2 py-2 align-middle text-slate-500 dark:text-slate-400';
   return (
     <div className="space-y-3 p-4">
       <div className="overflow-x-auto bg-white border border-slate-200 rounded dark:bg-slate-900 dark:border-slate-800">
-        <table className="w-full min-w-[56rem] text-sm">
+        <table className="w-full min-w-[66rem] table-fixed text-sm">
+          <colgroup>
+            <col style={{ width: '23.5rem' }} /><col style={{ width: '11rem' }} /><col />
+            <col style={{ width: '5.5rem' }} /><col style={{ width: '5.5rem' }} /><col style={{ width: '5.5rem' }} /><col style={{ width: '2.5rem' }} />
+          </colgroup>
           <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
             <tr>
               <th className={th}>Name</th><th className={th}>Client ID</th><th className={th}>Permissions</th>
-              <th className={thWide}>Last used</th><th className={thWide}>Created</th><th className={thWide}>Expires</th><th className={`${th} w-12`}><span className="sr-only">Actions</span></th>
+              <th className={thWide}>Last used</th><th className={thWide}>Created</th><th className={thWide}>Expires</th><th className={th}><span className="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody>
             {rows.map((c) => (
               <tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/50">
-                <td className={td}>
-                  <span className="flex items-center gap-2.5">
+                <td className={`${td} overflow-hidden`}>
+                  <span className="flex min-w-0 items-center gap-2.5">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${dot[c.status]}`} title={c.status} aria-label={c.status} />
-                    <span className="max-w-[14rem] truncate font-medium" title={c.name}>{c.name}</span>
+                    <span className="min-w-0 max-w-[21rem] truncate font-medium" title={c.name}>{c.name}</span>
                     {c.status !== 'active' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{c.status}</span>}
                   </span>
                 </td>
@@ -355,9 +359,9 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
                     <CopyButton value={c.client_id} label="Client ID" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100" />
                   </span>
                 </td>
-                <td className={td} title={c.grants.map(describe).join('\n')}>
-                  <span className="flex items-center gap-2">
-                    <span className="max-w-[16rem] truncate">{c.grants[0] ? describe(c.grants[0]) : '—'}</span>
+                <td className={`${td} overflow-hidden`} title={c.grants.map(describe).join('\n')}>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="min-w-0 truncate">{c.grants[0] ? describe(c.grants[0]) : '—'}</span>
                     {c.grants.length > 1 && <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">+{c.grants.length - 1}</span>}
                   </span>
                 </td>
