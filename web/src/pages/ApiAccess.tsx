@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { Hourglass } from '../components/Hourglass';
 import { Pagination } from '../components/Pagination';
 
 type Level = 'read' | 'edit';
@@ -103,14 +104,6 @@ const toGrants = (rows: Row[]) => rows.map((r) => (r.scope === 'account' ? { sco
 
 const card = 'rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900/60';
 const footerButton = 'inline-flex h-8 w-32 items-center justify-center gap-2 rounded px-3 text-sm disabled:opacity-40';
-
-function Hourglass() {
-  return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4 animate-spin" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" />
-    </svg>
-  );
-}
 const cardTitle = 'text-sm font-medium';
 
 const PRESETS: Array<{ id: string; label: string; hint: string; rows: Row[] }> = [
@@ -274,10 +267,10 @@ function span(ms: number): string {
 const ago = (v: string | null) => (v ? (Date.now() - dateOf(v).getTime() < 60_000 ? 'just now' : `${span(Date.now() - dateOf(v).getTime())} ago`) : '—');
 const until = (v: string | null) => (!v ? 'Never' : dateOf(v).getTime() <= Date.now() ? `${span(Date.now() - dateOf(v).getTime())} ago` : `in ${span(dateOf(v).getTime() - Date.now())}`);
 
-function RowMenu({ client, busy, onEdit, onToggle, onRotate, onRevoke }: {
-  client: Client; busy: boolean; onEdit: () => void; onToggle: () => void; onRotate: () => void; onRevoke: () => void;
+function RowMenu({ client, busy, working, onEdit, onToggle, onRotate, onRevoke }: {
+  client: Client; busy: boolean; working: boolean; onEdit: () => void; onToggle: () => void; onRotate: () => void; onRevoke: () => void;
 }) {
-  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  const [at, setAt] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
   useEffect(() => {
     if (!at) return;
     const close = () => setAt(null);
@@ -298,16 +291,18 @@ function RowMenu({ client, busy, onEdit, onToggle, onRotate, onRevoke }: {
   return (
     <>
       <button type="button" aria-label={`Actions for ${client.name}`} aria-haspopup="menu" aria-expanded={at !== null} disabled={busy}
-        className="rounded px-2 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+        className={`rounded px-2 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100 ${working ? '' : 'disabled:opacity-40'}`}
         onClick={(e) => {
           e.stopPropagation();
           const r = e.currentTarget.getBoundingClientRect();
-          setAt(at ? null : { top: r.bottom + 4, right: window.innerWidth - r.right });
+          const right = window.innerWidth - r.right;
+          // Open upwards when there is no room below the row.
+          setAt(at ? null : window.innerHeight - r.bottom < 180 ? { bottom: window.innerHeight - r.top + 4, right } : { top: r.bottom + 4, right });
         }}>
-        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+        {working ? <Hourglass /> : <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>}
       </button>
       {at && (
-        <div role="menu" style={{ position: 'fixed', top: at.top, right: at.right }} onClick={(e) => e.stopPropagation()}
+        <div role="menu" style={{ position: 'fixed', top: at.top, bottom: at.bottom, right: at.right }} onClick={(e) => e.stopPropagation()}
           className="z-50 w-44 overflow-hidden rounded-md border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
           <button role="menuitem" type="button" className={item} onClick={pick(onEdit)}>Edit</button>
           <button role="menuitem" type="button" className={item} onClick={pick(onToggle)}>{client.disabled ? 'Enable' : 'Disable'}</button>
@@ -319,8 +314,8 @@ function RowMenu({ client, busy, onEdit, onToggle, onRotate, onRevoke }: {
   );
 }
 
-function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
-  clients: Client[]; busy: boolean; onEdit: (c: Client) => void; onToggle: (c: Client) => void; onRotate: (c: Client) => void; onRevoke: (c: Client) => void;
+function TokensTable({ clients, busy, workingId, onEdit, onToggle, onRotate, onRevoke }: {
+  clients: Client[]; busy: boolean; workingId: string | null; onEdit: (c: Client) => void; onToggle: (c: Client) => void; onRotate: (c: Client) => void; onRevoke: (c: Client) => void;
 }) {
   const [requested, setPage] = useState(0);
   const page = Math.min(requested, Math.max(0, Math.ceil(clients.length / TOKENS_PER_PAGE) - 1));
@@ -369,7 +364,7 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
                 <td className={tdDate} title={`${dateOf(c.created_at).toLocaleString()} by ${c.created_by}`}>{ago(c.created_at)}</td>
                 <td className={tdDate} title={c.expires_at ? dateOf(c.expires_at).toLocaleString() : 'No expiration'}>{until(c.expires_at)}</td>
                 <td className={`${td} text-right`}>
-                  <RowMenu client={c} busy={busy} onEdit={() => onEdit(c)} onToggle={() => onToggle(c)} onRotate={() => onRotate(c)} onRevoke={() => onRevoke(c)} />
+                  <RowMenu client={c} busy={busy} working={workingId === c.id} onEdit={() => onEdit(c)} onToggle={() => onToggle(c)} onRotate={() => onRotate(c)} onRevoke={() => onRevoke(c)} />
                 </td>
               </tr>
             ))}
@@ -390,22 +385,22 @@ export default function ApiAccess() {
   const [confirm, setConfirm] = useState<{ kind: 'revoke' | 'rotate' | 'disable-all'; client?: Client } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [workingId, setWorkingId] = useState<string | null>(null);
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['api-access'] });
 
-  async function run(task: () => Promise<void>, done?: string) {
+  async function run(task: () => Promise<void>, id: string | null = null) {
     setBusy(true);
+    setWorkingId(id);
     setError(null);
-    setMessage(null);
     try {
       await task();
-      if (done) setMessage(done);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The operation failed.');
     } finally {
       setConfirm(null);
       await refresh();
+      setWorkingId(null);
       setBusy(false);
     }
   }
@@ -446,20 +441,22 @@ export default function ApiAccess() {
               <h3 id="api-access-label" className="text-sm font-medium">Enable API access</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">When off, every API token is refused. Tokens and their permissions are kept.</p>
             </div>
+            <div className="flex items-center gap-3">
+              {workingId === 'switch' && <Hourglass className="h-4 w-4 text-slate-500" />}
             <button
               type="button" role="switch" aria-labelledby="api-access-label" aria-checked={data.enabled} aria-busy={busy}
               disabled={busy || (!data.enabled && !prerequisitesMet)}
-              onClick={() => void run(async () => { await api('/api/api-access', { method: 'PUT', body: JSON.stringify({ enabled: !data.enabled }) }); }, data.enabled ? 'API access disabled.' : 'API access enabled.')}
+              onClick={() => void run(async () => { await api('/api/api-access', { method: 'PUT', body: JSON.stringify({ enabled: !data.enabled }) }); }, 'switch')}
               className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 disabled:opacity-50 ${data.enabled ? 'bg-emerald-500' : 'bg-slate-300 dark:bg-slate-600'}`}
             >
               <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${data.enabled ? 'translate-x-4' : 'translate-x-0.5'}`} />
             </button>
+            </div>
           </div>
           {!data.ready.access_configured && <p className="text-xs text-amber-700 dark:text-amber-300">The console&apos;s Access application is not recorded yet (Deployment details). Re-run the installer or update before enabling.</p>}
           {!data.ready.token_configured && <p className="text-xs text-amber-700 dark:text-amber-300">The Zero Trust API token (CF_ZT_API_TOKEN) is not configured on this console.</p>}
           {data.permission_error && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{data.permission_error}</p>}
           {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-          {message && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{message}</p>}
         </div>
       </div>
 
@@ -477,9 +474,9 @@ export default function ApiAccess() {
           <p className="p-4 text-sm text-slate-500">No API tokens yet.</p>
         ) : (
           <TokensTable
-            clients={data.clients} busy={busy}
+            clients={data.clients} busy={busy} workingId={workingId}
             onEdit={(c) => { if (form === null) setForm(c); }}
-            onToggle={(c) => void run(async () => { await api(`/api/api-access/clients/${encodeURIComponent(c.id)}`, { method: 'PATCH', body: JSON.stringify({ disabled: !c.disabled }) }); }, c.disabled ? 'Token enabled.' : 'Token disabled.')}
+            onToggle={(c) => void run(async () => { await api(`/api/api-access/clients/${encodeURIComponent(c.id)}`, { method: 'PATCH', body: JSON.stringify({ disabled: !c.disabled }) }); }, c.id)}
             onRotate={(c) => setConfirm({ kind: 'rotate', client: c })}
             onRevoke={(c) => setConfirm({ kind: 'revoke', client: c })}
           />
@@ -493,7 +490,7 @@ export default function ApiAccess() {
         onConfirm={() => { const c = confirm!.client!; void run(async () => {
           const res = await api<{ warning?: string }>(`/api/api-access/clients/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
           if (res.warning) throw new Error(`Token revoked, but Cloudflare reported: ${res.warning}`);
-        }, 'Token revoked.'); }}
+        }); }}
       />
       <ConfirmDialog
         open={confirm?.kind === 'rotate'} busy={busy} title="Rotate the client secret?" confirmLabel="Rotate secret"
