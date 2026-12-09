@@ -488,7 +488,7 @@ export default function ApiAccess() {
 
       <ConfirmDialog
         open={confirm?.kind === 'revoke'} danger busy={busy} title="Revoke this API token?" confirmLabel="Revoke token"
-        message={<>“{confirm?.client?.name}” will stop working immediately and its Cloudflare service token is deleted. This cannot be undone.</>}
+        message={<>“{confirm?.client?.name}” will stop working immediately. This cannot be undone.</>}
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm!.client!; void run(async () => {
           const res = await api<{ warning?: string }>(`/api/api-access/clients/${encodeURIComponent(c.id)}`, { method: 'DELETE' });
