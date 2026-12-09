@@ -120,6 +120,11 @@ export async function parseGrants(db: D1Database, raw: unknown): Promise<GrantIn
   return [...byScope].filter(([scope, level]) => scope === ACCOUNT_SCOPE || !(account === 'edit' || account === level)).map(([scope, level]) => ({ scope, level }));
 }
 
+async function ensureNameFree(db: D1Database, name: string, exceptId?: string): Promise<void> {
+  const taken = await db.prepare('SELECT 1 AS x FROM api_clients WHERE name = ? COLLATE NOCASE AND id IS NOT ?').bind(name, exceptId ?? null).first();
+  if (taken) throw new ApiAccessError('A token with this name already exists.', 409);
+}
+
 function parseName(value: unknown): string {
   const name = typeof value === 'string' ? value.trim() : '';
   if (name.length < 3 || name.length > 60 || /[\u0000-\u001f<>]/.test(name)) throw new ApiAccessError('Give the token a name of 3 to 60 characters.');
@@ -212,6 +217,7 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
       if (!await apiAccessEnabled(db)) throw new ApiAccessError('Enable API access first.', 409);
       const body = await req.json<{ name?: unknown; grants?: unknown; expires_in_days?: unknown }>();
       const name = parseName(body.name);
+      await ensureNameFree(db, name);
       const grants = await parseGrants(db, body.grants);
       const days = parseExpiry(body.expires_in_days);
       const count = await db.prepare('SELECT COUNT(*) AS n FROM api_clients').first<{ n: number }>();
@@ -227,6 +233,7 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
       } catch (error) {
         await db.prepare('DELETE FROM api_clients WHERE id = ?').bind(created.id).run().catch(() => {});
         await cleanup();
+        if (/UNIQUE/i.test((error as Error).message) && /name/i.test((error as Error).message)) throw new ApiAccessError('A token with this name already exists.', 409);
         throw error;
       }
       await audit(ctx, 'token_created', `API token "${name}" created`, { name, client_id: created.client_id, grants, expires_at: expires ?? 'never' });
@@ -253,7 +260,7 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
       if (m === 'PATCH') {
         const body = await req.json<{ name?: unknown; grants?: unknown; disabled?: unknown }>();
         const changes: Record<string, unknown> = {};
-        if ('name' in body) { changes.name = parseName(body.name); await db.prepare('UPDATE api_clients SET name = ? WHERE id = ?').bind(changes.name, id).run(); }
+        if ('name' in body) { changes.name = parseName(body.name); await ensureNameFree(db, changes.name as string, id); await db.prepare('UPDATE api_clients SET name = ? WHERE id = ?').bind(changes.name, id).run(); }
         if ('grants' in body) { changes.grants = await parseGrants(db, body.grants); await setGrants(db, id, changes.grants as GrantInput[]); }
         if ('disabled' in body) {
           if (typeof body.disabled !== 'boolean') throw new ApiAccessError('disabled must be a boolean.');

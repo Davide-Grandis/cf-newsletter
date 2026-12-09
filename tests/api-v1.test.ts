@@ -317,6 +317,9 @@ test('managing API access: grants validation, one-time secret, managed policy an
   assert.equal((await send('DELETE', '/api/api-access/clients/svc-1')).status, 200);
   assert.equal(f.rows("SELECT 1 FROM api_clients WHERE id = 'svc-1'").length, 0);
   assert.ok(calls.includes('DELETE /access/service_tokens/svc-1'));
+  assert.equal((await send('POST', '/api/api-access/clients', { name: 'account READER', grants: [{ scope: 'account', level: 'read' }] })).status, 409, 'names are unique, ignoring case');
+  assert.equal((await send('PATCH', '/api/api-access/clients/t-a-edit', { name: 'ALPHA reader' })).status, 409);
+  assert.equal((await send('PATCH', '/api/api-access/clients/t-a-edit', { name: 'Alpha editor' })).status, 200, 'keeping its own name is fine');
   assert.equal((await send('DELETE', '/api/api-access/clients/ghost')).status, 404);
   const events = f.rows("SELECT event, message, detail FROM logs WHERE source = 'api' ORDER BY id");
   const names = events.map((e) => e.event);
@@ -325,4 +328,15 @@ test('managing API access: grants validation, one-time secret, managed policy an
   assert.deepEqual(JSON.parse(events.find((e) => e.event === 'token_disabled')!.detail).changes, { disabled: true });
   assert.ok(!JSON.stringify(events).includes('shh'), 'secrets are never logged');
   assert.equal((await send('POST', '/api/api-access/clients', { name: 'x', grants: [{ scope: 'account', level: 'read' }] })).status, 400, 'name too short');
+});
+
+test('migration 0017 renames existing duplicate token names, then enforces uniqueness', () => {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(resolve(root, 'db/updates/0016_api_clients.sql'), 'utf8'));
+  sqlite.exec("INSERT INTO api_clients (id, client_id, name, created_by) VALUES ('1', 'aaaaaaaa11.access', 'CRM', 'x'), ('2', 'bbbbbbbb22.access', 'crm', 'x'), ('3', 'cccccccc33.access', 'Other', 'x')");
+  sqlite.exec(readFileSync(resolve(root, 'db/updates/0017_api_client_unique_name.sql'), 'utf8'));
+  const names = (sqlite.prepare('SELECT name FROM api_clients ORDER BY id').all() as Array<{ name: string }>).map((r) => r.name);
+  assert.deepEqual(names, ['CRM', 'crm (bbbbbbbb)', 'Other']);
+  assert.throws(() => sqlite.exec("INSERT INTO api_clients (id, client_id, name, created_by) VALUES ('4', 'd.access', 'OTHER', 'x')"), /UNIQUE/);
+  sqlite.exec(readFileSync(resolve(root, 'db/updates/0017_api_client_unique_name.sql'), 'utf8'));
 });

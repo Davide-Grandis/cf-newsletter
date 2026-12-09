@@ -94,5 +94,11 @@
     "file": "0016_api_clients.sql",
     "description": "Machine API access: service-token clients and their newsletter grants",
     "checkSql": "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('api_clients','api_client_grants')) = 2 THEN 1 ELSE 0 END AS present"
+  },
+  {
+    "id": "0017_api_client_unique_name",
+    "file": "0017_api_client_unique_name.sql",
+    "description": "API token names are unique",
+    "checkSql": "SELECT COUNT(*) AS present FROM sqlite_master WHERE type = 'index' AND name = 'idx_api_clients_name'"
   }
 ]

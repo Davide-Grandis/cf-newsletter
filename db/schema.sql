@@ -315,6 +315,7 @@ CREATE TABLE IF NOT EXISTS api_client_grants (
   PRIMARY KEY (api_client_id, newsletter_id)
 );
 CREATE INDEX IF NOT EXISTS idx_api_client_grants_newsletter ON api_client_grants(newsletter_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_api_clients_name ON api_clients(name COLLATE NOCASE);
 
 -- Global runtime configuration, editable from the admin console's Settings
 -- page. A row overrides the corresponding built-in default in
