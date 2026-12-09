@@ -332,7 +332,7 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
   return (
     <div className="space-y-3 p-4">
       <div className="overflow-x-auto bg-white border border-slate-200 rounded dark:bg-slate-900 dark:border-slate-800">
-        <table className="w-full min-w-[64rem] text-sm">
+        <table className="w-full min-w-[56rem] text-sm">
           <thead className="bg-slate-50 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
             <tr>
               <th className={th}>Name</th><th className={th}>Client ID</th><th className={th}>Permissions</th>
@@ -351,7 +351,7 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
                 </td>
                 <td className={td}>
                   <span className="flex items-center gap-1.5">
-                    <span className="whitespace-nowrap font-mono text-xs text-slate-600 dark:text-slate-300">{c.client_id}</span>
+                    <span className="whitespace-nowrap font-mono text-xs text-slate-600 dark:text-slate-300" title={c.client_id}>{c.client_id.length > 22 ? `${c.client_id.slice(0, 6)}…${c.client_id.slice(-10)}` : c.client_id}</span>
                     <CopyButton value={c.client_id} label="Client ID" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100" />
                   </span>
                 </td>
