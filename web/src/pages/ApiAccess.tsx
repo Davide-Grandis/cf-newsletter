@@ -269,10 +269,12 @@ export default function ApiAccess() {
     <section className="space-y-4">
       <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
         <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
-          <h2 className="text-base font-medium">API access</h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Let external systems manage newsletters, authors and subscribers over a secured HTTP API. Each token is a Cloudflare Access service token that you scope to all newsletters or to specific ones.{' '}
-            <a className="underline" href={DOCS_URL} target="_blank" rel="noreferrer">API documentation</a>
+          <div className="flex items-center gap-3">
+            <h2 className="text-base font-medium">API access</h2>
+            <a href={DOCS_URL} target="_blank" rel="noreferrer" className="rounded-full border border-slate-300 px-2.5 py-0.5 text-xs font-normal hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800">View docs</a>
+          </div>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            Let external systems manage newsletters, authors and subscribers over a secured HTTP API.
           </p>
         </div>
         <div className="space-y-3 p-4">
