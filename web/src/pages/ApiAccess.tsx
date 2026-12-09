@@ -134,9 +134,6 @@ function Permissions({ rows, setRows, newsletters }: { rows: Row[]; setRows: (ro
           <span aria-hidden="true">+</span> Add permission
         </button>
       </div>
-      <p className="text-xs text-slate-500 dark:text-slate-400">
-        Read lists and views. Edit also changes settings, authors and subscribers. Only account-level Edit can create or delete newsletters.
-      </p>
     </div>
   );
 }
