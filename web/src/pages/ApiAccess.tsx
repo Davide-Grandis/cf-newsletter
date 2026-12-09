@@ -329,7 +329,7 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
   return (
     <div className="space-y-3 p-4">
       <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-        <table className="w-full min-w-[56rem] border-collapse text-sm">
+        <table className="w-full min-w-[64rem] border-collapse text-sm">
           <thead>
             <tr className="border-b border-slate-200 dark:border-slate-700">
               <th className={th}>Name</th><th className={th}>Client ID</th><th className={th}>Permissions</th>
@@ -346,7 +346,12 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
                     {c.status !== 'active' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{c.status}</span>}
                   </span>
                 </td>
-                <td className={`${td} font-mono text-xs text-slate-600 dark:text-slate-300`} title={c.client_id}>{c.client_id.length > 22 ? `${c.client_id.slice(0, 6)}…${c.client_id.slice(-10)}` : c.client_id}</td>
+                <td className={td}>
+                  <span className="flex items-center gap-1.5">
+                    <span className="whitespace-nowrap font-mono text-xs text-slate-600 dark:text-slate-300">{c.client_id}</span>
+                    <CopyButton value={c.client_id} label="Client ID" className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100" />
+                  </span>
+                </td>
                 <td className={td} title={c.grants.map(describe).join('\n')}>
                   <span className="flex items-center gap-2">
                     <span className="max-w-[16rem] truncate">{c.grants[0] ? describe(c.grants[0]) : '—'}</span>
