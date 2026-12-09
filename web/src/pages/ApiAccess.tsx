@@ -24,9 +24,6 @@ const DOCS_URL = 'https://developers.cf-newsletter.com';
 const button = 'rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-40 dark:border-slate-600';
 const primary = 'rounded bg-slate-900 px-4 py-2 text-sm text-white disabled:opacity-40 dark:bg-slate-100 dark:text-slate-900';
 const input = 'rounded border border-slate-300 bg-white px-2 py-1.5 text-sm dark:border-slate-600 dark:bg-slate-900';
-const badge = { active: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300', disabled: 'bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200', expired: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' };
-
-const when = (v: string | null) => (v ? new Date(v.replace(' ', 'T') + 'Z').toLocaleString() : 'never');
 
 function describe(g: Grant): string {
   const level = g.level === 'edit' ? 'Edit' : 'Read';
@@ -260,6 +257,122 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
   );
 }
 
+const dateOf = (v: string) => new Date(v.replace(' ', 'T') + 'Z');
+const dot = { active: 'bg-emerald-500', disabled: 'bg-slate-400', expired: 'bg-red-500' };
+
+function span(ms: number): string {
+  const m = Math.floor(ms / 60_000);
+  if (m < 1) return 'less than a minute';
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h`;
+  const d = Math.floor(h / 24);
+  return d < 60 ? `${d}d` : `${Math.floor(d / 30)}mo`;
+}
+const ago = (v: string | null) => (v ? (Date.now() - dateOf(v).getTime() < 60_000 ? 'just now' : `${span(Date.now() - dateOf(v).getTime())} ago`) : '—');
+const until = (v: string | null) => (!v ? 'Never' : dateOf(v).getTime() <= Date.now() ? `${span(Date.now() - dateOf(v).getTime())} ago` : `in ${span(dateOf(v).getTime() - Date.now())}`);
+
+function RowMenu({ client, busy, onEdit, onToggle, onRotate, onRevoke }: {
+  client: Client; busy: boolean; onEdit: () => void; onToggle: () => void; onRotate: () => void; onRevoke: () => void;
+}) {
+  const [at, setAt] = useState<{ top: number; right: number } | null>(null);
+  useEffect(() => {
+    if (!at) return;
+    const close = () => setAt(null);
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('click', close);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', key);
+    document.querySelector('main')?.addEventListener('scroll', close);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', key);
+      document.querySelector('main')?.removeEventListener('scroll', close);
+    };
+  }, [at]);
+  const item = 'block w-full px-3 py-2 text-left text-sm hover:bg-slate-100 dark:hover:bg-slate-800';
+  const pick = (action: () => void) => () => { setAt(null); action(); };
+  return (
+    <>
+      <button type="button" aria-label={`Actions for ${client.name}`} aria-haspopup="menu" aria-expanded={at !== null} disabled={busy}
+        className="rounded px-2 py-1 text-slate-600 dark:text-slate-300 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+        onClick={(e) => {
+          e.stopPropagation();
+          const r = e.currentTarget.getBoundingClientRect();
+          setAt(at ? null : { top: r.bottom + 4, right: window.innerWidth - r.right });
+        }}>
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="19" cy="12" r="1.6" /></svg>
+      </button>
+      {at && (
+        <div role="menu" style={{ position: 'fixed', top: at.top, right: at.right }} onClick={(e) => e.stopPropagation()}
+          className="z-50 w-44 overflow-hidden rounded-md border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+          <button role="menuitem" type="button" className={item} onClick={pick(onEdit)}>Edit</button>
+          <button role="menuitem" type="button" className={item} onClick={pick(onToggle)}>{client.disabled ? 'Enable' : 'Disable'}</button>
+          <button role="menuitem" type="button" className={item} onClick={pick(onRotate)}>Rotate secret</button>
+          <button role="menuitem" type="button" className={`${item} text-red-600 dark:text-red-400`} onClick={pick(onRevoke)}>Revoke</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
+  clients: Client[]; busy: boolean; onEdit: (c: Client) => void; onToggle: (c: Client) => void; onRotate: (c: Client) => void; onRevoke: (c: Client) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const q = query.trim().toLowerCase();
+  const rows = q ? clients.filter((c) => c.name.toLowerCase().includes(q) || c.client_id.toLowerCase().includes(q)) : clients;
+  const th = 'whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium text-slate-500 dark:text-slate-400';
+  const td = 'px-4 py-3 align-middle';
+  return (
+    <div className="space-y-3 p-4">
+      <div className="relative">
+        <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+        <input type="search" aria-label="Search API tokens" placeholder="Search..." value={query} onChange={(e) => setQuery(e.target.value)}
+          className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm dark:border-slate-700 dark:bg-slate-900/60" />
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
+        <table className="w-full min-w-[56rem] border-collapse text-sm">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-slate-700">
+              <th className={th}>Name</th><th className={th}>Client ID</th><th className={th}>Permissions</th>
+              <th className={th}>Last used</th><th className={th}>Created</th><th className={th}>Expires</th><th className={`${th} w-12`}><span className="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <tr key={c.id} className="border-b border-dashed border-slate-200 last:border-b-0 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800/40">
+                <td className={td}>
+                  <span className="flex items-center gap-2.5">
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${dot[c.status]}`} title={c.status} aria-label={c.status} />
+                    <span className="max-w-[14rem] truncate font-medium" title={c.name}>{c.name}</span>
+                    {c.status !== 'active' && <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">{c.status}</span>}
+                  </span>
+                </td>
+                <td className={`${td} font-mono text-xs text-slate-600 dark:text-slate-300`} title={c.client_id}>{c.client_id.length > 22 ? `${c.client_id.slice(0, 6)}…${c.client_id.slice(-10)}` : c.client_id}</td>
+                <td className={td} title={c.grants.map(describe).join('\n')}>
+                  <span className="flex items-center gap-2">
+                    <span className="max-w-[16rem] truncate">{c.grants[0] ? describe(c.grants[0]) : '—'}</span>
+                    {c.grants.length > 1 && <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">+{c.grants.length - 1}</span>}
+                  </span>
+                </td>
+                <td className={`${td} whitespace-nowrap`} title={c.last_used_at ? `${dateOf(c.last_used_at).toLocaleString()}${c.last_ip ? ` from ${c.last_ip}` : ''}` : 'Never used'}>{ago(c.last_used_at)}</td>
+                <td className={`${td} whitespace-nowrap`} title={`${dateOf(c.created_at).toLocaleString()} by ${c.created_by}`}>{ago(c.created_at)}</td>
+                <td className={`${td} whitespace-nowrap`} title={c.expires_at ? dateOf(c.expires_at).toLocaleString() : 'No expiration'}>{until(c.expires_at)}</td>
+                <td className={`${td} text-right`}>
+                  <RowMenu client={c} busy={busy} onEdit={() => onEdit(c)} onToggle={() => onToggle(c)} onRotate={() => onRotate(c)} onRevoke={() => onRevoke(c)} />
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-sm text-slate-500">No tokens match “{query}”.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export default function ApiAccess() {
   const qc = useQueryClient();
   const status = useQuery({ queryKey: ['api-access'], queryFn: () => api<Status>('/api/api-access') });
@@ -355,34 +468,13 @@ export default function ApiAccess() {
         {data.clients.length === 0 ? (
           <p className="p-4 text-sm text-slate-500">No API tokens yet.</p>
         ) : (
-          <ul className="divide-y divide-slate-200 dark:divide-slate-700">
-            {data.clients.map((c) => (
-              <li key={c.id} className="space-y-2 p-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium">{c.name}</span>
-                  <span className={`rounded px-2 py-0.5 text-xs ${badge[c.status]}`}>{c.status}</span>
-                </div>
-                <ul className="flex flex-wrap gap-1.5">
-                  {c.grants.map((g, i) => <li key={i} className="rounded bg-slate-100 px-2 py-0.5 text-xs dark:bg-slate-800">{describe(g)}</li>)}
-                </ul>
-                <dl className="grid gap-x-6 gap-y-1 text-xs text-slate-500 sm:grid-cols-2 dark:text-slate-400">
-                  <div>Client ID: <span className="font-mono">{c.client_id}</span></div>
-                  <div>Expires: {when(c.expires_at)}</div>
-                  <div>Created: {when(c.created_at)} by {c.created_by}</div>
-                  <div>Last used: {when(c.last_used_at)}{c.last_ip ? ` from ${c.last_ip}` : ''}</div>
-                </dl>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" className={button} disabled={busy || form !== null} onClick={() => setForm(c)}>Edit</button>
-                  <button type="button" className={button} disabled={busy}
-                    onClick={() => void run(async () => { await api(`/api/api-access/clients/${encodeURIComponent(c.id)}`, { method: 'PATCH', body: JSON.stringify({ disabled: !c.disabled }) }); }, c.disabled ? 'Token enabled.' : 'Token disabled.')}>
-                    {c.disabled ? 'Enable' : 'Disable'}
-                  </button>
-                  <button type="button" className={button} disabled={busy} onClick={() => setConfirm({ kind: 'rotate', client: c })}>Rotate secret</button>
-                  <button type="button" className={`${button} text-red-700 dark:text-red-400`} disabled={busy} onClick={() => setConfirm({ kind: 'revoke', client: c })}>Revoke</button>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <TokensTable
+            clients={data.clients} busy={busy}
+            onEdit={(c) => { if (form === null) setForm(c); }}
+            onToggle={(c) => void run(async () => { await api(`/api/api-access/clients/${encodeURIComponent(c.id)}`, { method: 'PATCH', body: JSON.stringify({ disabled: !c.disabled }) }); }, c.disabled ? 'Token enabled.' : 'Token disabled.')}
+            onRotate={(c) => setConfirm({ kind: 'rotate', client: c })}
+            onRevoke={(c) => setConfirm({ kind: 'revoke', client: c })}
+          />
         )}
       </div>
 
