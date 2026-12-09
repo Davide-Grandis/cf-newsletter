@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PAGE_SIZE, Pagination } from '../components/Pagination';
 
 type Level = 'read' | 'edit';
 interface Grant { scope: 'account' | 'newsletter'; newsletter_id?: string; newsletter_name?: string | null; level: Level }
@@ -320,18 +321,13 @@ function RowMenu({ client, busy, onEdit, onToggle, onRotate, onRevoke }: {
 function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
   clients: Client[]; busy: boolean; onEdit: (c: Client) => void; onToggle: (c: Client) => void; onRotate: (c: Client) => void; onRevoke: (c: Client) => void;
 }) {
-  const [query, setQuery] = useState('');
-  const q = query.trim().toLowerCase();
-  const rows = q ? clients.filter((c) => c.name.toLowerCase().includes(q) || c.client_id.toLowerCase().includes(q)) : clients;
+  const [requested, setPage] = useState(0);
+  const page = Math.min(requested, Math.max(0, Math.ceil(clients.length / PAGE_SIZE) - 1));
+  const rows = clients.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const th = 'whitespace-nowrap px-4 py-2.5 text-left text-xs font-medium text-slate-500 dark:text-slate-400';
   const td = 'px-4 py-3 align-middle';
   return (
     <div className="space-y-3 p-4">
-      <div className="relative">
-        <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
-        <input type="search" aria-label="Search API tokens" placeholder="Search..." value={query} onChange={(e) => setQuery(e.target.value)}
-          className="w-full rounded-lg border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm dark:border-slate-700 dark:bg-slate-900/60" />
-      </div>
       <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
         <table className="w-full min-w-[56rem] border-collapse text-sm">
           <thead>
@@ -365,10 +361,10 @@ function TokensTable({ clients, busy, onEdit, onToggle, onRotate, onRevoke }: {
                 </td>
               </tr>
             ))}
-            {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-6 text-center text-sm text-slate-500">No tokens match “{query}”.</td></tr>}
           </tbody>
         </table>
       </div>
+      <Pagination page={page} total={clients.length} itemCount={rows.length} onPage={setPage} />
     </div>
   );
 }
