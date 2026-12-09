@@ -46,7 +46,7 @@ async function cf<T>(ctx: ApiAccessContext, path: string, init: RequestInit = {}
   }
   const body = await res.json().catch(() => ({})) as CfResult<T>;
   if (res.status === 401 || res.status === 403) {
-    throw new ApiAccessError('The Zero Trust API token needs the permissions "Access: Service Tokens Edit" and "Access: Apps and Policies Edit".', 403);
+    throw new ApiAccessError('The Zero Trust API token needs the permission "Zero Trust: Edit" (or "Access: Service Tokens Edit" and "Access: Apps and Policies Edit").', 403);
   }
   if (!res.ok || body.success === false) {
     const detail = (body.errors ?? []).map((e) => e.message).filter(Boolean).join('; ');
