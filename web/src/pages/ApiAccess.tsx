@@ -33,23 +33,29 @@ function describe(g: Grant): string {
   return g.scope === 'account' ? `${level}: all newsletters` : `${level}: ${g.newsletter_name ?? g.newsletter_id}`;
 }
 
-function CopyField({ label, value }: { label: string; value: string }) {
+function CopyButton({ value, label, className }: { value: string; label: string; className: string }) {
   const [copied, setCopied] = useState(false);
+  return (
+    <button type="button" aria-label={`Copy ${label}`} title={copied ? 'Copied' : 'Copy'} className={className}
+      onClick={() => { void navigator.clipboard.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}>
+      {copied ? (
+        <svg viewBox="0 0 24 24" className="h-4 w-4 text-emerald-500" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+      ) : (
+        <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
+      )}
+    </button>
+  );
+}
+
+function CopyField({ label, value }: { label: string; value: string }) {
   return (
     <div className="space-y-1.5">
       <div className="text-sm text-slate-500 dark:text-slate-400">{label}</div>
       <div className="relative">
         <input readOnly value={value} aria-label={label} onFocus={(e) => e.currentTarget.select()}
           className="w-full rounded-lg border border-slate-200 bg-white py-3 pl-4 pr-14 font-mono text-sm dark:border-slate-700 dark:bg-slate-900/60" />
-        <button type="button" aria-label={`Copy ${label}`} title={copied ? 'Copied' : 'Copy'}
-          onClick={() => { void navigator.clipboard.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}
-          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg border-l border-slate-200 text-slate-500 hover:text-slate-900 dark:border-slate-700 dark:hover:text-slate-100">
-          {copied ? (
-            <svg viewBox="0 0 24 24" className="h-4 w-4 text-emerald-500" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
-          ) : (
-            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
-          )}
-        </button>
+        <CopyButton value={value} label={label}
+          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg border-l border-slate-200 text-slate-500 hover:text-slate-900 dark:border-slate-700 dark:hover:text-slate-100" />
       </div>
     </div>
   );
@@ -60,6 +66,7 @@ function TokenCreatedPage({ secret, onDone }: { secret: Secret; onDone: () => vo
   const cmd = 'text-amber-700 dark:text-amber-300';
   const flag = 'text-sky-700 dark:text-sky-300';
   const str = 'text-emerald-700 dark:text-emerald-300';
+  const example = `curl -X GET "${window.location.origin}/api/v1/me" \\\n  -H "CF-Access-Client-Id: ${secret.client_id}" \\\n  -H "CF-Access-Client-Secret: ${secret.client_secret}"`;
   return (
     <section className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
       <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
@@ -75,11 +82,15 @@ function TokenCreatedPage({ secret, onDone }: { secret: Secret; onDone: () => vo
         </div>
         <div className="space-y-2">
           <div className="text-sm font-medium">Example usage</div>
-          <pre className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-4 font-mono text-sm leading-relaxed dark:border-slate-700 dark:bg-slate-950">
+          <div className="relative">
+          <CopyButton value={example} label="example usage"
+            className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-md border border-slate-200 bg-white/80 text-slate-500 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-900/80 dark:hover:text-slate-100" />
+          <pre className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-4 pr-12 font-mono text-sm leading-relaxed dark:border-slate-700 dark:bg-slate-950">
             <span className={cmd}>curl</span> <span className={flag}>-X GET</span> <span className={str}>&quot;{window.location.origin}/api/v1/me&quot;</span> \{'\n'}
             {'  '}<span className={flag}>-H</span> <span className={str}>&quot;CF-Access-Client-Id: {secret.client_id}&quot;</span> \{'\n'}
             {'  '}<span className={flag}>-H</span> <span className={str}>&quot;CF-Access-Client-Secret: {secret.client_secret}&quot;</span>
           </pre>
+          </div>
         </div>
         <div className="flex justify-end"><button type="button" className={button} onClick={onDone}>View all API tokens</button></div>
       </div>
