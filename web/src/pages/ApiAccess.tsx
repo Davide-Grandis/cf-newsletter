@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -17,7 +17,7 @@ interface Status {
   expiry_days: number[];
   clients: Client[];
 }
-interface Secret { name: string; client_id: string; client_secret: string; expires_at?: string | null }
+interface Secret { kind: 'created' | 'rotated'; name: string; client_id: string; client_secret: string; expires_at?: string | null }
 interface Row { scope: 'account' | 'newsletter'; newsletter_id: string; level: Level }
 
 const DOCS_URL = 'https://developers.cf-newsletter.com';
@@ -36,34 +36,57 @@ function describe(g: Grant): string {
 function CopyField({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <div className="space-y-1">
-      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">{label}</div>
-      <div className="flex gap-2">
-        <input readOnly value={value} className={`${input} flex-1 font-mono text-xs`} onFocus={(e) => e.currentTarget.select()} />
-        <button type="button" className={button} onClick={() => { void navigator.clipboard.writeText(value).then(() => setCopied(true)); }}>
-          {copied ? 'Copied' : 'Copy'}
+    <div className="space-y-1.5">
+      <div className="text-sm text-slate-500 dark:text-slate-400">{label}</div>
+      <div className="relative">
+        <input readOnly value={value} aria-label={label} onFocus={(e) => e.currentTarget.select()}
+          className="w-full rounded-lg border border-slate-200 bg-white py-3 pl-4 pr-14 font-mono text-sm dark:border-slate-700 dark:bg-slate-900/60" />
+        <button type="button" aria-label={`Copy ${label}`} title={copied ? 'Copied' : 'Copy'}
+          onClick={() => { void navigator.clipboard.writeText(value).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }); }}
+          className="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-lg border-l border-slate-200 text-slate-500 hover:text-slate-900 dark:border-slate-700 dark:hover:text-slate-100">
+          {copied ? (
+            <svg viewBox="0 0 24 24" className="h-4 w-4 text-emerald-500" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+          ) : (
+            <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></svg>
+          )}
         </button>
       </div>
     </div>
   );
 }
 
-function SecretPanel({ secret, onDone }: { secret: Secret; onDone: () => void }) {
-  const curl = `curl ${window.location.origin}/api/v1/newsletters \\\n  -H "CF-Access-Client-Id: ${secret.client_id}" \\\n  -H "CF-Access-Client-Secret: ${secret.client_secret}"`;
+function TokenCreatedPage({ secret, onDone }: { secret: Secret; onDone: () => void }) {
+  useEffect(() => { document.querySelector('main')?.scrollTo({ top: 0 }); }, []);
+  const cmd = 'text-amber-700 dark:text-amber-300';
+  const flag = 'text-sky-700 dark:text-sky-300';
+  const str = 'text-emerald-700 dark:text-emerald-300';
   return (
-    <div role="alert" className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-800 dark:bg-amber-900/20">
-      <h3 className="text-sm font-semibold">Copy the credentials for “{secret.name}” now</h3>
-      <p className="text-xs text-amber-900 dark:text-amber-200">
-        The client secret is shown only once and cannot be retrieved later. If you lose it, rotate the token to get a new one.
-      </p>
-      <CopyField label="Client ID" value={secret.client_id} />
-      <CopyField label="Client secret" value={secret.client_secret} />
-      <div className="space-y-1">
-        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Try it</div>
-        <pre className="overflow-x-auto rounded bg-slate-900 p-3 text-xs text-slate-100">{curl}</pre>
+    <section className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+      <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
+        <h2 className="text-base font-medium">
+          {secret.kind === 'created' ? `${secret.name} API token was successfully created` : `New secret generated for the ${secret.name} API token`}
+        </h2>
       </div>
-      <button type="button" className={primary} onClick={onDone}>I have saved the credentials</button>
-    </div>
+      <div className="space-y-5 p-4">
+        <CopyField label="Client ID" value={secret.client_id} />
+        <div className="space-y-2">
+          <CopyField label="Client secret" value={secret.client_secret} />
+          <p className="text-sm text-slate-500 dark:text-slate-400">Make sure to copy your secret now — you will not be able to see it again.</p>
+        </div>
+        <div className="space-y-2">
+          <div className="text-sm font-medium">Example usage</div>
+          <pre className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-100 p-4 font-mono text-sm leading-relaxed dark:border-slate-700 dark:bg-slate-950">
+            <span className={cmd}>curl</span> <span className={flag}>-X GET</span> <span className={str}>&quot;{window.location.origin}/api/v1/me&quot;</span> \{'\n'}
+            {'  '}<span className={flag}>-H</span> <span className={str}>&quot;CF-Access-Client-Id: {secret.client_id}&quot;</span> \{'\n'}
+            {'  '}<span className={flag}>-H</span> <span className={str}>&quot;CF-Access-Client-Secret: {secret.client_secret}&quot;</span>
+          </pre>
+        </div>
+        <div className="space-y-3">
+          <a href={DOCS_URL} target="_blank" rel="noreferrer" className="inline-block text-sm text-sky-600 underline dark:text-sky-400">API documentation</a>
+          <div><button type="button" className={button} onClick={onDone}>View all API tokens</button></div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -73,7 +96,15 @@ function toRows(grants: Grant[]): Row[] {
 const toGrants = (rows: Row[]) => rows.map((r) => (r.scope === 'account' ? { scope: 'account', level: r.level } : { scope: 'newsletter', newsletter_id: r.newsletter_id, level: r.level }));
 
 const card = 'rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900/60';
-const footerButton = 'inline-flex h-9 w-36 items-center justify-center rounded px-4 text-sm disabled:opacity-40';
+const footerButton = 'inline-flex h-9 w-36 items-center justify-center gap-2 rounded px-4 text-sm disabled:opacity-40';
+
+function Hourglass() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-4 w-4 animate-spin" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2" />
+    </svg>
+  );
+}
 const cardTitle = 'text-sm font-medium';
 
 const PRESETS: Array<{ id: string; label: string; hint: string; rows: Row[] }> = [
@@ -111,12 +142,12 @@ function Permissions({ rows, setRows, newsletters }: { rows: Row[]; setRows: (ro
       <div className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-700">
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2 border-b border-dashed border-slate-200 px-4 py-2.5 dark:border-slate-700">
-            <select aria-label="Scope" className={`${input} w-72 max-w-full`} value={r.scope} onChange={(e) => update(i, { scope: e.target.value as Row['scope'] })}>
+            <select aria-label="Scope" className={`${input} w-52 max-w-full`} value={r.scope} onChange={(e) => update(i, { scope: e.target.value as Row['scope'] })}>
               <option value="account">All newsletters</option>
               <option value="newsletter">Specific newsletter</option>
             </select>
             {r.scope === 'newsletter' && (
-              <select aria-label="Newsletter" className={`${input} w-72 max-w-full`} value={r.newsletter_id} onChange={(e) => update(i, { newsletter_id: e.target.value })}>
+              <select aria-label="Newsletter" className={`${input} w-[27rem] max-w-full`} value={r.newsletter_id} onChange={(e) => update(i, { newsletter_id: e.target.value })}>
                 <option value="">Choose a newsletter…</option>
                 {newsletters.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
               </select>
@@ -143,13 +174,14 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
   status: Status; newsletters: Array<{ id: string; name: string }>; client?: Client;
   onSaved: (secret?: Secret) => void; onCancel: () => void;
 }) {
+  useEffect(() => { document.querySelector('main')?.scrollTo({ top: 0 }); }, []);
   const [name, setName] = useState(client?.name ?? '');
-  const [days, setDays] = useState<number>(status.expiry_days.includes(90) ? 90 : status.expiry_days[0]!);
+  const [days, setDays] = useState<number | null>(status.expiry_days.includes(90) ? 90 : status.expiry_days[0]!);
   const [rows, setRows] = useState<Row[]>(client ? toRows(client.grants) : PRESETS[0]!.rows);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const invalid = name.trim().length < 3 || rows.some((r) => r.scope === 'newsletter' && !r.newsletter_id);
-  const label = (d: number) => (d === 365 ? '1 year' : `${d} days`);
+  const label = (d: number | null) => (d === null ? 'No expiration' : d === 365 ? '1 year' : `${d} days`);
 
   async function submit() {
     setBusy(true);
@@ -162,7 +194,7 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
         const res = await api<{ client_id: string; client_secret: string; expires_at: string | null }>('/api/api-access/clients', {
           method: 'POST', body: JSON.stringify({ name, grants: toGrants(rows), expires_in_days: days }),
         });
-        onSaved({ name: name.trim(), client_id: res.client_id, client_secret: res.client_secret, expires_at: res.expires_at });
+        onSaved({ kind: 'created', name: name.trim(), client_id: res.client_id, client_secret: res.client_secret, expires_at: res.expires_at });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The token could not be saved.');
@@ -197,10 +229,10 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
       {!client && (
         <div className={`${card} flex flex-wrap items-center justify-between gap-4 px-4 py-4`}>
           <h3 className={cardTitle} id="api-token-expiry">Token expiration</h3>
-          <div role="radiogroup" aria-labelledby="api-token-expiry" className="inline-flex overflow-hidden rounded-md border border-slate-300 dark:border-slate-600">
-            {status.expiry_days.map((d) => (
-              <button key={d} type="button" role="radio" aria-checked={days === d} onClick={() => setDays(d)}
-                className={`border-r border-slate-300 px-3.5 py-1.5 text-sm last:border-r-0 dark:border-slate-600 ${days === d ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' : 'hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
+          <div role="radiogroup" aria-labelledby="api-token-expiry" className="inline-flex max-w-full overflow-x-auto rounded-md border border-slate-300 dark:border-slate-600">
+            {[null, ...status.expiry_days].map((d) => (
+              <button key={String(d)} type="button" role="radio" aria-checked={days === d} onClick={() => setDays(d)}
+                className={`whitespace-nowrap border-r border-slate-300 px-3 py-1.5 text-sm last:border-r-0 dark:border-slate-600 ${days === d ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' : 'hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
                 {label(d)}
               </button>
             ))}
@@ -212,7 +244,7 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
       <div className="flex items-center justify-end gap-3">
         <button type="button" className={`${footerButton} border border-slate-300 dark:border-slate-600`} disabled={busy} onClick={onCancel}>Cancel</button>
         <button type="button" className={`${footerButton} bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900`} disabled={busy || invalid} onClick={() => void submit()}>
-          {busy ? 'Saving…' : client ? 'Save changes' : 'Create token'}
+          {busy ? (<><Hourglass /> Saving…</>) : client ? 'Save changes' : 'Create token'}
         </button>
       </div>
       </div>
@@ -254,6 +286,8 @@ export default function ApiAccess() {
   const data = status.data!;
   const prerequisitesMet = data.ready.access_configured && data.ready.token_configured && data.ready.account_configured && !data.permission_error;
   const list = newsletters.data?.items ?? [];
+
+  if (secret) return <TokenCreatedPage secret={secret} onDone={() => setSecret(null)} />;
 
   if (form && data.enabled) {
     return (
@@ -300,13 +334,16 @@ export default function ApiAccess() {
         </div>
       </div>
 
-      {secret && <SecretPanel secret={secret} onDone={() => setSecret(null)} />}
-
-      <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+            <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
-          <h3 className="text-base font-medium">API tokens ({data.clients.length}/{data.max_clients})</h3>
+          <h3 className="text-base font-medium">API tokens</h3>
           <button type="button" className={primary} disabled={!data.enabled || busy || data.clients.length >= data.max_clients || form !== null || !!secret} onClick={() => setForm('new')}>Create token</button>
         </div>
+        {data.clients.length >= data.max_clients && (
+          <p role="status" className="border-b border-slate-200 bg-amber-50 px-4 py-2 text-xs text-amber-900 dark:border-slate-700 dark:bg-amber-900/20 dark:text-amber-200">
+            Limit reached: a console can have at most {data.max_clients} API tokens. Revoke one to create another.
+          </p>
+        )}
         {data.clients.length === 0 ? (
           <p className="p-4 text-sm text-slate-500">No API tokens yet.</p>
         ) : (
@@ -356,7 +393,7 @@ export default function ApiAccess() {
         onCancel={() => setConfirm(null)}
         onConfirm={() => { const c = confirm!.client!; void run(async () => {
           const res = await api<{ client_id: string; client_secret: string }>(`/api/api-access/clients/${encodeURIComponent(c.id)}/rotate`, { method: 'POST', body: '{}' });
-          setSecret({ name: c.name, client_id: res.client_id, client_secret: res.client_secret });
+          setSecret({ kind: 'rotated', name: c.name, client_id: res.client_id, client_secret: res.client_secret });
         }); }}
       />
     </section>

@@ -256,6 +256,7 @@ test('managing API access: grants validation, one-time secret, managed policy an
 
   const policies: Array<Record<string, any>> = [{ id: 'p-human', name: 'Humans', precedence: 1 }];
   const calls: string[] = [];
+  const durations: string[] = [];
   const fetcher = (async (url: string, init: RequestInit = {}) => {
     const u = new URL(url);
     const path = (u.pathname + u.search).replace(/^\/client\/v4\/accounts\/[a-f0-9]{32}/, '');
@@ -267,7 +268,8 @@ test('managing API access: grants validation, one-time secret, managed policy an
     if (path === '/access/apps/app-1/policies' && method === 'POST') { policies.push({ id: 'p-api', ...JSON.parse(String(init.body)) }); return ok({}); }
     if (path === '/access/apps/app-1/policies/p-api' && method === 'PUT') { Object.assign(policies.find((p) => p.id === 'p-api')!, JSON.parse(String(init.body))); return ok({}); }
     if (path === '/access/apps/app-1/policies/p-api' && method === 'DELETE') { policies.splice(policies.findIndex((p) => p.id === 'p-api'), 1); return ok({}); }
-    if (path === '/access/service_tokens' && method === 'POST') return ok({ id: 'svc-1', client_id: 'new.access', client_secret: 'shh', expires_at: '2099-01-01T00:00:00Z' });
+    if (path === '/access/service_tokens' && method === 'POST') durations.push(JSON.parse(String(init.body)).duration);
+    if (path === '/access/service_tokens' && method === 'POST') { const n = durations.length; return ok({ id: `svc-${n}`, client_id: `new${n}.access`, client_secret: 'shh', ...(durations[n - 1] === 'forever' ? {} : { expires_at: '2099-01-01T00:00:00Z' }) }); }
     if (path === '/access/service_tokens/svc-1' && method === 'DELETE') return ok({});
     if (path === '/access/service_tokens?per_page=1') return ok([]);
     return Response.json({ success: false, errors: [{ message: `unexpected ${method} ${path}` }] }, { status: 500 });
@@ -289,6 +291,11 @@ test('managing API access: grants validation, one-time secret, managed policy an
   assert.equal(created.status, 201);
   const secret = await created.json() as any;
   assert.equal(secret.client_secret, 'shh');
+  assert.deepEqual(durations, ['2160h'], '90 days is sent to Cloudflare as hours');
+  assert.equal((await send('POST', '/api/api-access/clients', { name: 'Forever', expires_in_days: null, grants: [{ scope: 'account', level: 'read' }] })).status, 201);
+  assert.equal(durations[1], 'forever');
+  assert.equal(f.row("SELECT expires_at FROM api_clients WHERE id = 'svc-2' AND name = 'Forever'")?.expires_at ?? null, null);
+  assert.equal((await send('POST', '/api/api-access/clients', { name: 'Bad expiry', expires_in_days: 7, grants: [{ scope: 'account', level: 'read' }] })).status, 400);
   assert.equal(JSON.stringify(f.rows('SELECT * FROM api_clients')), JSON.stringify(f.rows('SELECT * FROM api_clients')).replace('shh', ''), 'sanity');
   assert.ok(!JSON.stringify(f.rows('SELECT * FROM api_clients')).includes('shh'), 'the secret is never stored');
   const policy = policies.find((p) => p.id === 'p-api')!;

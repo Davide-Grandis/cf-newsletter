@@ -11,10 +11,10 @@ import { writeLog } from '../../../shared/db';
 const CF_API = 'https://api.cloudflare.com/client/v4';
 export const POLICY_NAME = 'cf-newsletter API (service tokens)';
 const TOKEN_PREFIX = 'cf-newsletter api: ';
-const TOKEN_DURATION = '8760h';
 const MAX_CLIENTS = 25;
 const MAX_GRANTS = 50;
 const EXPIRY_DAYS = [30, 90, 180, 365];
+const DEFAULT_EXPIRY_DAYS = 90;
 
 export class ApiAccessError extends Error {
   constructor(message: string, public status = 400) { super(message); }
@@ -126,11 +126,15 @@ function parseName(value: unknown): string {
   return name;
 }
 
-function expiryFromDays(days: unknown): string | null {
-  if (days === undefined || days === null) return null;
-  if (typeof days !== 'number' || !EXPIRY_DAYS.includes(days)) throw new ApiAccessError(`Expiry must be one of ${EXPIRY_DAYS.join(', ')} days.`);
-  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
+/** Days until expiry: null means the token never expires, omitted means the default. */
+function parseExpiry(days: unknown): number | null {
+  if (days === null) return null;
+  if (days === undefined) return DEFAULT_EXPIRY_DAYS;
+  if (typeof days !== 'number' || !EXPIRY_DAYS.includes(days)) throw new ApiAccessError(`Expiry must be null (no expiration) or one of ${EXPIRY_DAYS.join(', ')} days.`);
+  return days;
 }
+const expiryFromDays = (days: number | null): string | null =>
+  days === null ? null : new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
 
 const sqlTime = (iso: string) => iso.slice(0, 19).replace('T', ' ');
 
@@ -208,13 +212,13 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
       const body = await req.json<{ name?: unknown; grants?: unknown; expires_in_days?: unknown }>();
       const name = parseName(body.name);
       const grants = await parseGrants(db, body.grants);
-      const localExpiry = expiryFromDays(body.expires_in_days);
+      const days = parseExpiry(body.expires_in_days);
       const count = await db.prepare('SELECT COUNT(*) AS n FROM api_clients').first<{ n: number }>();
       if ((count?.n ?? 0) >= MAX_CLIENTS) throw new ApiAccessError(`At most ${MAX_CLIENTS} API tokens.`, 409);
       await findApp(ctx);
-      const created = await cf<ServiceToken>(ctx, '/access/service_tokens', { method: 'POST', body: JSON.stringify({ name: `${TOKEN_PREFIX}${name}`, duration: TOKEN_DURATION }) });
+      const created = await cf<ServiceToken>(ctx, '/access/service_tokens', { method: 'POST', body: JSON.stringify({ name: `${TOKEN_PREFIX}${name}`, duration: days === null ? 'forever' : `${days * 24}h` }) });
       const cleanup = () => cf(ctx, `/access/service_tokens/${created.id}`, { method: 'DELETE' }).catch(() => {});
-      const expires = [localExpiry, created.expires_at ? sqlTime(created.expires_at) : null].filter((v): v is string => !!v).sort()[0] ?? null;
+      const expires = expiryFromDays(days);
       try {
         await db.prepare('INSERT INTO api_clients (id, client_id, name, expires_at, created_by) VALUES (?, ?, ?, ?, ?)').bind(created.id, created.client_id, name, expires, ctx.actor).run();
         await setGrants(db, created.id, grants);
@@ -234,24 +238,26 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
       if (!row) return json({ error: 'not found' }, 404);
       if (cm[2] === 'rotate' && m === 'POST') {
         const body = await req.json<{ expires_in_days?: unknown }>().catch(() => ({} as { expires_in_days?: unknown }));
-        const localExpiry = expiryFromDays(body.expires_in_days);
+        const requested = 'expires_in_days' in body ? parseExpiry(body.expires_in_days) : undefined;
         const rotated = await cf<ServiceToken>(ctx, `/access/service_tokens/${id}/rotate`, { method: 'POST', body: '{}' });
-        const refreshed = await cf<ServiceToken>(ctx, `/access/service_tokens/${id}/refresh`, { method: 'POST', body: '{}' }).catch(() => null);
-        const expires = [localExpiry, refreshed?.expires_at ? sqlTime(refreshed.expires_at) : null].filter((v): v is string => !!v).sort()[0];
-        if (expires) await db.prepare('UPDATE api_clients SET expires_at = ? WHERE id = ?').bind(expires, id).run();
+        if (row.expires_at && requested !== null) {
+          const refreshed = await cf<ServiceToken>(ctx, `/access/service_tokens/${id}/refresh`, { method: 'POST', body: '{}' }).catch(() => null);
+          const local = requested ? expiryFromDays(requested) : null;
+          const expires = [local, refreshed?.expires_at ? sqlTime(refreshed.expires_at) : null].filter((v): v is string => !!v).sort()[0];
+          if (expires) await db.prepare('UPDATE api_clients SET expires_at = ? WHERE id = ?').bind(expires, id).run();
+        }
         await audit(ctx, 'token_rotated', `API token "${row.name}" rotated`, { client_id: row.client_id });
         return json({ ok: true, client_id: row.client_id, client_secret: rotated.client_secret });
       }
       if (m === 'PATCH') {
-        const body = await req.json<{ name?: unknown; grants?: unknown; disabled?: unknown; expires_in_days?: unknown }>();
+        const body = await req.json<{ name?: unknown; grants?: unknown; disabled?: unknown }>();
         if ('name' in body) await db.prepare('UPDATE api_clients SET name = ? WHERE id = ?').bind(parseName(body.name), id).run();
         if ('grants' in body) await setGrants(db, id, await parseGrants(db, body.grants));
-        if ('expires_in_days' in body) await db.prepare('UPDATE api_clients SET expires_at = ? WHERE id = ?').bind(expiryFromDays(body.expires_in_days), id).run();
         if ('disabled' in body) {
           if (typeof body.disabled !== 'boolean') throw new ApiAccessError('disabled must be a boolean.');
           await db.prepare('UPDATE api_clients SET disabled = ? WHERE id = ?').bind(body.disabled ? 1 : 0, id).run();
         }
-        if ('disabled' in body || 'expires_in_days' in body) await reconcilePolicy(ctx);
+        if ('disabled' in body) await reconcilePolicy(ctx);
         await audit(ctx, 'token_updated', `API token "${row.name}" updated`, { client_id: row.client_id, fields: Object.keys(body) });
         return json({ ok: true });
       }
