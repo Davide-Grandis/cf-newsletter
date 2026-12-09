@@ -67,31 +67,73 @@ function SecretPanel({ secret, onDone }: { secret: Secret; onDone: () => void })
   );
 }
 
-function GrantsEditor({ rows, setRows, newsletters }: { rows: Row[]; setRows: (rows: Row[]) => void; newsletters: Array<{ id: string; name: string }> }) {
+function toRows(grants: Grant[]): Row[] {
+  return grants.map((g) => ({ scope: g.scope, newsletter_id: g.newsletter_id ?? '', level: g.level }));
+}
+const toGrants = (rows: Row[]) => rows.map((r) => (r.scope === 'account' ? { scope: 'account', level: r.level } : { scope: 'newsletter', newsletter_id: r.newsletter_id, level: r.level }));
+
+const card = 'rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900/60';
+const cardTitle = 'text-sm font-medium';
+
+const PRESETS: Array<{ id: string; label: string; hint: string; rows: Row[] }> = [
+  { id: 'read-all', label: 'Read all newsletters', hint: '1 permission', rows: [{ scope: 'account', newsletter_id: '', level: 'read' }] },
+  { id: 'edit-all', label: 'Edit all newsletters, create and delete newsletters', hint: '1 permission', rows: [{ scope: 'account', newsletter_id: '', level: 'edit' }] },
+  { id: 'edit-some', label: 'Edit specific newsletters', hint: 'Choose below', rows: [{ scope: 'newsletter', newsletter_id: '', level: 'edit' }] },
+  { id: 'read-some', label: 'Read specific newsletters', hint: 'Choose below', rows: [{ scope: 'newsletter', newsletter_id: '', level: 'read' }] },
+];
+const sameRows = (a: Row[], b: Row[]) => a.length === b.length && a.every((r, i) => r.scope === b[i]!.scope && r.level === b[i]!.level && (r.scope === 'account' || r.newsletter_id === ''));
+
+function Permissions({ rows, setRows, newsletters }: { rows: Row[]; setRows: (rows: Row[]) => void; newsletters: Array<{ id: string; name: string }> }) {
   const update = (i: number, patch: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const active = PRESETS.find((p) => sameRows(rows, p.rows))?.id ?? 'custom';
+  const rowStyle = 'flex items-center justify-between gap-4 border-b border-dashed border-slate-200 px-4 py-2.5 text-left text-sm last:border-b-0 dark:border-slate-700';
   return (
-    <div className="space-y-2">
-      <div className="text-xs font-medium text-slate-500 dark:text-slate-400">Permissions</div>
-      {rows.map((r, i) => (
-        <div key={i} className="flex flex-wrap items-center gap-2">
-          <select aria-label="Scope" className={input} value={r.scope} onChange={(e) => update(i, { scope: e.target.value as Row['scope'] })}>
-            <option value="account">All newsletters (account)</option>
-            <option value="newsletter">Specific newsletter</option>
-          </select>
-          {r.scope === 'newsletter' && (
-            <select aria-label="Newsletter" className={input} value={r.newsletter_id} onChange={(e) => update(i, { newsletter_id: e.target.value })}>
-              <option value="">Choose a newsletter…</option>
-              {newsletters.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
-            </select>
-          )}
-          <select aria-label="Level" className={input} value={r.level} onChange={(e) => update(i, { level: e.target.value as Level })}>
-            <option value="read">Read</option>
-            <option value="edit">Edit</option>
-          </select>
-          {rows.length > 1 && <button type="button" className={button} onClick={() => setRows(rows.filter((_, j) => j !== i))}>Remove</button>}
+    <div className="space-y-4">
+      <div className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-700">
+        {PRESETS.map((p) => (
+          <button key={p.id} type="button" onClick={() => setRows(p.rows)} aria-pressed={active === p.id}
+            className={`${rowStyle} w-full hover:bg-slate-50 dark:hover:bg-slate-800/60`}>
+            <span>{p.label}</span>
+            <span className={active === p.id ? 'shrink-0 whitespace-nowrap rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-medium text-white dark:bg-slate-100 dark:text-slate-900' : 'shrink-0 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400'}>
+              {active === p.id ? 'Selected' : p.hint}
+            </span>
+          </button>
+        ))}
+        <div className={`${rowStyle} ${active === 'custom' ? 'bg-slate-50 dark:bg-slate-800/40' : ''}`}>
+          <span>Custom combination</span>
+          <span className={active === 'custom' ? 'shrink-0 whitespace-nowrap rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-medium text-white dark:bg-slate-100 dark:text-slate-900' : 'shrink-0 whitespace-nowrap text-xs text-slate-500 dark:text-slate-400'}>
+            {active === 'custom' ? 'Selected' : 'Edit below'}
+          </span>
         </div>
-      ))}
-      <button type="button" className={button} onClick={() => setRows([...rows, { scope: 'newsletter', newsletter_id: '', level: 'read' }])}>Add permission</button>
+      </div>
+
+      <div className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-700">
+        {rows.map((r, i) => (
+          <div key={i} className="flex flex-wrap items-center gap-2 border-b border-dashed border-slate-200 px-4 py-2.5 dark:border-slate-700">
+            <select aria-label="Scope" className={input} value={r.scope} onChange={(e) => update(i, { scope: e.target.value as Row['scope'] })}>
+              <option value="account">All newsletters (account)</option>
+              <option value="newsletter">Specific newsletter</option>
+            </select>
+            {r.scope === 'newsletter' && (
+              <select aria-label="Newsletter" className={input} value={r.newsletter_id} onChange={(e) => update(i, { newsletter_id: e.target.value })}>
+                <option value="">Choose a newsletter…</option>
+                {newsletters.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
+              </select>
+            )}
+            <select aria-label="Level" className={input} value={r.level} onChange={(e) => update(i, { level: e.target.value as Level })}>
+              <option value="read">Read</option>
+              <option value="edit">Edit</option>
+            </select>
+            {rows.length > 1 && (
+              <button type="button" aria-label="Remove permission" className="ml-auto rounded px-2 py-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:hover:bg-slate-800 dark:hover:text-slate-100" onClick={() => setRows(rows.filter((_, j) => j !== i))}>×</button>
+            )}
+          </div>
+        ))}
+        <button type="button" className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800/60"
+          onClick={() => setRows([...rows, { scope: 'newsletter', newsletter_id: '', level: 'read' }])}>
+          <span aria-hidden="true">+</span> Add permission
+        </button>
+      </div>
       <p className="text-xs text-slate-500 dark:text-slate-400">
         Read lists and views. Edit also changes settings, authors and subscribers. Only account-level Edit can create or delete newsletters.
       </p>
@@ -99,21 +141,17 @@ function GrantsEditor({ rows, setRows, newsletters }: { rows: Row[]; setRows: (r
   );
 }
 
-function toRows(grants: Grant[]): Row[] {
-  return grants.map((g) => ({ scope: g.scope, newsletter_id: g.newsletter_id ?? '', level: g.level }));
-}
-const toGrants = (rows: Row[]) => rows.map((r) => (r.scope === 'account' ? { scope: 'account', level: r.level } : { scope: 'newsletter', newsletter_id: r.newsletter_id, level: r.level }));
-
-function ClientForm({ status, newsletters, client, onSaved, onCancel }: {
+function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
   status: Status; newsletters: Array<{ id: string; name: string }>; client?: Client;
   onSaved: (secret?: Secret) => void; onCancel: () => void;
 }) {
   const [name, setName] = useState(client?.name ?? '');
-  const [days, setDays] = useState<string>('90');
-  const [rows, setRows] = useState<Row[]>(client ? toRows(client.grants) : [{ scope: 'account', newsletter_id: '', level: 'read' }]);
+  const [days, setDays] = useState<number>(status.expiry_days.includes(90) ? 90 : status.expiry_days[0]!);
+  const [rows, setRows] = useState<Row[]>(client ? toRows(client.grants) : PRESETS[0]!.rows);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const invalid = name.trim().length < 3 || rows.some((r) => r.scope === 'newsletter' && !r.newsletter_id);
+  const label = (d: number) => (d === 365 ? '1 year' : `${d} days`);
 
   async function submit() {
     setBusy(true);
@@ -124,7 +162,7 @@ function ClientForm({ status, newsletters, client, onSaved, onCancel }: {
         onSaved();
       } else {
         const res = await api<{ client_id: string; client_secret: string; expires_at: string | null }>('/api/api-access/clients', {
-          method: 'POST', body: JSON.stringify({ name, grants: toGrants(rows), expires_in_days: Number(days) }),
+          method: 'POST', body: JSON.stringify({ name, grants: toGrants(rows), expires_in_days: days }),
         });
         onSaved({ name: name.trim(), client_id: res.client_id, client_secret: res.client_secret, expires_at: res.expires_at });
       }
@@ -136,27 +174,49 @@ function ClientForm({ status, newsletters, client, onSaved, onCancel }: {
   }
 
   return (
-    <div className="space-y-4 rounded-lg border border-slate-200 p-4 dark:border-slate-700">
-      <h3 className="text-sm font-medium">{client ? `Edit “${client.name}”` : 'Create API token'}</h3>
-      <label className="block space-y-1">
-        <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Name</span>
-        <input className={`${input} w-full max-w-sm`} value={name} maxLength={60} placeholder="e.g. CRM subscriber sync" onChange={(e) => setName(e.target.value)} />
-      </label>
-      <GrantsEditor rows={rows} setRows={setRows} newsletters={newsletters} />
-      {!client && (
-        <label className="block space-y-1">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Expires after</span>
-          <select className={input} value={days} onChange={(e) => setDays(e.target.value)}>
-            {status.expiry_days.map((d) => <option key={d} value={d}>{d} days</option>)}
-          </select>
-        </label>
-      )}
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      <div className="flex gap-2">
-        <button type="button" className={primary} disabled={busy || invalid} onClick={() => void submit()}>{busy ? 'Saving…' : client ? 'Save' : 'Create token'}</button>
-        <button type="button" className={button} disabled={busy} onClick={onCancel}>Cancel</button>
+    <section className="space-y-4">
+      <div>
+        <div className="flex items-center gap-3">
+          <h2 className="text-xl font-semibold">{client ? 'Edit token' : 'Create token'}</h2>
+          <a href={DOCS_URL} target="_blank" rel="noreferrer" className="rounded-full border border-slate-300 px-2.5 py-0.5 text-xs hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800">View docs</a>
+        </div>
+        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+          Choose what this token can access{client ? '' : ' and how long it stays valid'}.
+        </p>
       </div>
-    </div>
+
+      <div className={`${card} flex flex-wrap items-center justify-between gap-4 px-4 py-4`}>
+        <label htmlFor="api-token-name" className={cardTitle}>Token name</label>
+        <input id="api-token-name" className={`${input} w-full sm:w-3/5`} value={name} maxLength={60} placeholder="e.g. CRM subscriber sync" onChange={(e) => setName(e.target.value)} />
+      </div>
+
+      <div className={`${card} space-y-3 p-4`}>
+        <h3 className={cardTitle}>Permissions</h3>
+        <Permissions rows={rows} setRows={setRows} newsletters={newsletters} />
+      </div>
+
+      {!client && (
+        <div className={`${card} flex flex-wrap items-center justify-between gap-4 px-4 py-4`}>
+          <h3 className={cardTitle} id="api-token-expiry">Token expiration</h3>
+          <div role="radiogroup" aria-labelledby="api-token-expiry" className="inline-flex overflow-hidden rounded-md border border-slate-300 dark:border-slate-600">
+            {status.expiry_days.map((d) => (
+              <button key={d} type="button" role="radio" aria-checked={days === d} onClick={() => setDays(d)}
+                className={`border-r border-slate-300 px-3.5 py-1.5 text-sm last:border-r-0 dark:border-slate-600 ${days === d ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900' : 'hover:bg-slate-50 dark:hover:bg-slate-800'}`}>
+                {label(d)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      <div className="flex items-center justify-end gap-3">
+        <button type="button" className={button} disabled={busy} onClick={onCancel}>Cancel</button>
+        <button type="button" className={primary} disabled={busy || invalid} onClick={() => void submit()}>
+          {busy ? 'Saving…' : client ? 'Save changes' : 'Create token'}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -195,6 +255,16 @@ export default function ApiAccess() {
   const prerequisitesMet = data.ready.access_configured && data.ready.token_configured && data.ready.account_configured && !data.permission_error;
   const list = newsletters.data?.items ?? [];
 
+  if (form && data.enabled) {
+    return (
+      <CreateTokenPage
+        status={data} newsletters={list} client={form === 'new' ? undefined : form}
+        onCancel={() => setForm(null)}
+        onSaved={(s) => { setForm(null); if (s) setSecret(s); void refresh(); }}
+      />
+    );
+  }
+
   return (
     <section className="space-y-4">
       <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
@@ -229,14 +299,6 @@ export default function ApiAccess() {
       </div>
 
       {secret && <SecretPanel secret={secret} onDone={() => setSecret(null)} />}
-
-      {data.enabled && !secret && form && (
-        <ClientForm
-          status={data} newsletters={list} client={form === 'new' ? undefined : form}
-          onCancel={() => setForm(null)}
-          onSaved={(s) => { setForm(null); if (s) setSecret(s); void refresh(); }}
-        />
-      )}
 
       <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
         <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
