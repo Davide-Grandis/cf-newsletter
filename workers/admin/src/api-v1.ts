@@ -34,9 +34,9 @@ export function levelFor(p: ApiPrincipal, newsletterId: string): Level | null {
 
 export type PrincipalResult =
   | { ok: true; principal: ApiPrincipal }
-  | { ok: false; status: number; code: string; message: string };
+  | { ok: false; status: number; code: string; message: string; client?: string };
 
-const fail = (status: number, code: string, message: string): PrincipalResult => ({ ok: false, status, code, message });
+const fail = (status: number, code: string, message: string, client?: string): PrincipalResult => ({ ok: false, status, code, message, client });
 
 const sqlTime = (value: string) => Date.parse(value.replace(' ', 'T') + 'Z');
 
@@ -83,14 +83,15 @@ export async function resolveApiPrincipal(req: Request, db: D1Database, fetcher:
   if (!claims || claims.email || typeof claims.common_name !== 'string' || !claims.common_name) {
     return fail(401, 'unauthorized', 'Invalid service token.');
   }
-  if (!await apiAccessEnabled(db)) return fail(403, 'api_disabled', 'API access is disabled for this console.');
+  const enabled = await apiAccessEnabled(db);
   const row = await db
     .prepare('SELECT id, client_id, name, expires_at, disabled FROM api_clients WHERE client_id = ?')
     .bind(claims.common_name)
     .first<{ id: string; client_id: string; name: string; expires_at: string | null; disabled: number }>();
   if (!row) return fail(401, 'unauthorized', 'Unknown service token.');
-  if (row.disabled) return fail(403, 'client_disabled', 'This API token is disabled.');
-  if (row.expires_at && sqlTime(row.expires_at) <= nowMs) return fail(401, 'token_expired', 'This API token has expired.');
+  if (!enabled) return fail(403, 'api_disabled', 'API access is disabled for this console.', `${row.name} (${row.client_id})`);
+  if (row.disabled) return fail(403, 'client_disabled', 'This API token is disabled.', `${row.name} (${row.client_id})`);
+  if (row.expires_at && sqlTime(row.expires_at) <= nowMs) return fail(401, 'token_expired', 'This API token has expired.', `${row.name} (${row.client_id})`);
   const grants = await loadGrants(db, row.id);
   return { ok: true, principal: { id: row.id, clientId: row.client_id, name: row.name, expiresAt: row.expires_at, ...grants } };
 }
@@ -120,7 +121,15 @@ export function rateLimit(id: string, nowMs = Date.now(), limit = RATE_LIMIT_PER
   return w.count > limit ? Math.max(1, Math.ceil((w.start + 60_000 - nowMs) / 1000)) : 0;
 }
 
+const refusals = new Map<string, number>();
+function refusalDue(key: string, nowMs = Date.now()): boolean {
+  if (nowMs - (refusals.get(key) ?? 0) < 5 * 60_000) return false;
+  refusals.set(key, nowMs);
+  return true;
+}
+
 export function resetApiCaches(): void {
+  refusals.clear();
   touched.clear();
   windows.clear();
 }
@@ -459,7 +468,13 @@ export async function handleV1(req: Request, db: D1Database, ctx: Pick<Execution
   const url = new URL(req.url);
   const path = url.pathname.slice('/api/v1'.length) || '/';
   const resolved = await resolveApiPrincipal(req, db, fetcher);
-  if (!resolved.ok) return v1Error(resolved.status, resolved.code, resolved.message);
+  if (!resolved.ok) {
+    // A recognised token being refused is worth a log line (at most one per token and reason every 5 minutes).
+    if (resolved.client && refusalDue(`${resolved.client}|${resolved.code}`)) {
+      ctx.waitUntil(writeLog(db, { level: 'warn', source: 'api', event: 'request_refused', message: `${resolved.client}: ${req.method} ${path} refused (${resolved.code})`, detail: { client: resolved.client, code: resolved.code, ip: req.headers.get('cf-connecting-ip') } }));
+    }
+    return v1Error(resolved.status, resolved.code, resolved.message);
+  }
   const { principal } = resolved;
   const wait = rateLimit(principal.id);
   if (wait) return v1Error(429, 'rate_limited', 'Too many requests.', { 'retry-after': String(wait) });

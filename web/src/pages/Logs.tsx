@@ -8,7 +8,7 @@ import { RefreshIcon } from './Dashboard';
 import { PAGE_SIZE, Pagination } from '../components/Pagination';
 import SendAnalytics from '../components/SendAnalytics';
 
-const SOURCES = ['', 'ingest', 'consumer', 'tracker', 'bounce', 'admin', 'cleanup'];
+const SOURCES = ['', 'ingest', 'consumer', 'tracker', 'bounce', 'admin', 'api', 'cleanup'];
 const LEVELS = ['', 'error', 'warn', 'info', 'debug'];
 
 export default function Logs() {

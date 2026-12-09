@@ -169,8 +169,9 @@ async function setGrants(db: D1Database, apiClientId: string, grants: GrantInput
   ]);
 }
 
-const audit = (ctx: ApiAccessContext, event: string, message: string, detail?: unknown) =>
-  writeLog(ctx.db, { source: 'admin', event: `api_access.${event}`, message: `${message} (by ${ctx.actor})`, detail });
+// Everything done to API access is recorded in the logs (source "api") with the console user who did it.
+const audit = (ctx: ApiAccessContext, event: string, message: string, detail: Record<string, unknown> = {}, level: 'info' | 'warn' = 'info') =>
+  writeLog(ctx.db, { level, source: 'api', event, message: `${message} (by ${ctx.actor})`, detail: { by: ctx.actor, ...detail } });
 
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
@@ -204,7 +205,7 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
         await reconcilePolicy(ctx);
       }
       await db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')").bind(API_ENABLED_SETTING, String(body.enabled)).run();
-      await audit(ctx, body.enabled ? 'enabled' : 'disabled', `API access ${body.enabled ? 'enabled' : 'disabled'}`);
+      await audit(ctx, body.enabled ? 'access_enabled' : 'access_disabled', `API access ${body.enabled ? 'enabled' : 'disabled'}`, {}, body.enabled ? 'info' : 'warn');
       return json({ ok: true });
     }
     if (path === '/api/api-access/clients' && m === 'POST') {
@@ -228,7 +229,7 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
         await cleanup();
         throw error;
       }
-      await audit(ctx, 'token_created', `API token "${name}" created`, { client_id: created.client_id, grants });
+      await audit(ctx, 'token_created', `API token "${name}" created`, { name, client_id: created.client_id, grants, expires_at: expires ?? 'never' });
       return json({ ok: true, id: created.id, client_id: created.client_id, client_secret: created.client_secret, expires_at: expires }, 201);
     }
     const cm = /^\/api\/api-access\/clients\/([^/]+)(?:\/(rotate))?$/.exec(path);
@@ -246,19 +247,22 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
           const expires = [local, refreshed?.expires_at ? sqlTime(refreshed.expires_at) : null].filter((v): v is string => !!v).sort()[0];
           if (expires) await db.prepare('UPDATE api_clients SET expires_at = ? WHERE id = ?').bind(expires, id).run();
         }
-        await audit(ctx, 'token_rotated', `API token "${row.name}" rotated`, { client_id: row.client_id });
+        await audit(ctx, 'token_rotated', `API token "${row.name}" rotated`, { name: row.name, client_id: row.client_id }, 'warn');
         return json({ ok: true, client_id: row.client_id, client_secret: rotated.client_secret });
       }
       if (m === 'PATCH') {
         const body = await req.json<{ name?: unknown; grants?: unknown; disabled?: unknown }>();
-        if ('name' in body) await db.prepare('UPDATE api_clients SET name = ? WHERE id = ?').bind(parseName(body.name), id).run();
-        if ('grants' in body) await setGrants(db, id, await parseGrants(db, body.grants));
+        const changes: Record<string, unknown> = {};
+        if ('name' in body) { changes.name = parseName(body.name); await db.prepare('UPDATE api_clients SET name = ? WHERE id = ?').bind(changes.name, id).run(); }
+        if ('grants' in body) { changes.grants = await parseGrants(db, body.grants); await setGrants(db, id, changes.grants as GrantInput[]); }
         if ('disabled' in body) {
           if (typeof body.disabled !== 'boolean') throw new ApiAccessError('disabled must be a boolean.');
+          changes.disabled = body.disabled;
           await db.prepare('UPDATE api_clients SET disabled = ? WHERE id = ?').bind(body.disabled ? 1 : 0, id).run();
+          await reconcilePolicy(ctx);
         }
-        if ('disabled' in body) await reconcilePolicy(ctx);
-        await audit(ctx, 'token_updated', `API token "${row.name}" updated`, { client_id: row.client_id, fields: Object.keys(body) });
+        const verb = 'disabled' in changes ? (changes.disabled ? 'disabled' : 'enabled') : 'updated';
+        await audit(ctx, verb === 'updated' ? 'token_updated' : `token_${verb}`, `API token "${row.name}" ${verb}`, { name: row.name, client_id: row.client_id, changes }, changes.disabled === true ? 'warn' : 'info');
         return json({ ok: true });
       }
       if (m === 'DELETE') {
@@ -266,12 +270,14 @@ export async function handleApiAccess(req: Request, path: string, ctx: ApiAccess
         let warning: string | undefined;
         try { await reconcilePolicy(ctx); } catch (e) { warning = (e as Error).message; }
         try { await cf(ctx, `/access/service_tokens/${id}`, { method: 'DELETE' }); } catch (e) { warning ??= (e as Error).message; }
-        await audit(ctx, 'token_revoked', `API token "${row.name}" revoked`, { client_id: row.client_id });
+        await audit(ctx, 'token_revoked', `API token "${row.name}" revoked`, { name: row.name, client_id: row.client_id }, 'warn');
         return json({ ok: true, warning });
       }
     }
     return json({ error: 'not found' }, 404);
   } catch (error) {
+    const refused = error instanceof ApiAccessError ? error.message : error instanceof SyntaxError ? 'The request body must be valid JSON.' : 'The operation could not be completed.';
+    if (m !== 'GET') await audit(ctx, 'request_failed', `${m} ${path} failed: ${refused}`, { method: m, path }, 'warn');
     if (error instanceof ApiAccessError) return json({ error: error.message }, error.status);
     if (error instanceof SyntaxError) return json({ error: 'The request body must be valid JSON.' }, 400);
     console.error('API access management failed', error);

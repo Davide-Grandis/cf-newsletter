@@ -84,6 +84,10 @@ test('requests without a valid, registered, enabled, unexpired service token are
   assert.equal((await f.call('GET', '/api/v1/me', { as: 'nobody.access' })).status, 401, 'unknown client');
   assert.equal((await f.call('GET', '/api/v1/me', { as: 'off.access' })).status, 403, 'disabled');
   assert.equal((await f.call('GET', '/api/v1/me', { as: 'old.access' })).status, 401, 'expired');
+  assert.equal((await f.call('GET', '/api/v1/me', { as: 'off.access' })).status, 403);
+  const refused = f.rows("SELECT message FROM logs WHERE source = 'api' AND event = 'request_refused' ORDER BY id");
+  assert.equal(refused.length, 2, 'a refused known token is logged once per reason, unknown tokens are not');
+  assert.match(refused[0]!.message, /disabled \(off\.access\).*client_disabled/);
   const human = await token({ email: 'boss@example.com', common_name: 'acc-edit.access' });
   assert.equal((await f.call('GET', '/api/v1/me', { headers: { 'cf-access-jwt-assertion': human } })).status, 401, 'user identity tokens are not API tokens');
   f.sqlite.exec("UPDATE settings SET value = 'false' WHERE key = 'API_ACCESS_ENABLED'");
@@ -314,5 +318,11 @@ test('managing API access: grants validation, one-time secret, managed policy an
   assert.equal(f.rows("SELECT 1 FROM api_clients WHERE id = 'svc-1'").length, 0);
   assert.ok(calls.includes('DELETE /access/service_tokens/svc-1'));
   assert.equal((await send('DELETE', '/api/api-access/clients/ghost')).status, 404);
+  const events = f.rows("SELECT event, message, detail FROM logs WHERE source = 'api' ORDER BY id");
+  const names = events.map((e) => e.event);
+  for (const expected of ['request_failed', 'access_enabled', 'token_created', 'token_disabled', 'token_revoked']) assert.ok(names.includes(expected), expected);
+  assert.ok(events.every((e) => e.message.endsWith('(by boss@example.com)') && JSON.parse(e.detail).by === 'boss@example.com'), 'every entry names the user');
+  assert.deepEqual(JSON.parse(events.find((e) => e.event === 'token_disabled')!.detail).changes, { disabled: true });
+  assert.ok(!JSON.stringify(events).includes('shh'), 'secrets are never logged');
   assert.equal((await send('POST', '/api/api-access/clients', { name: 'x', grants: [{ scope: 'account', level: 'read' }] })).status, 400, 'name too short');
 });

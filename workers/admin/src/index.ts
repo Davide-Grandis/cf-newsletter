@@ -540,8 +540,12 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
   // Sees every newsletter: super admins and tokens with an account-level grant.
   const seesAll = isSuper || principal?.account != null;
   if (p === '/api/api-access' || p.startsWith('/api/api-access/')) {
-    if (!isSuper) return forbidden();
+    const deny = async (reason: string) => {
+      if (m !== 'GET') await writeLog(env.DB, { level: 'warn', source: 'api', event: 'access_denied', message: `${m} ${p} refused: ${reason} (by ${email})`, detail: { by: email, method: m, path: p, reason } });
+    };
+    if (!isSuper) { await deny('not a super admin'); return forbidden(); }
     if (m !== 'GET' && (req.headers.get('origin') !== url.origin || req.headers.get('x-requested-with') !== 'XMLHttpRequest')) {
+      await deny('request did not originate from the console');
       return Response.json({ error: 'API access changes must originate from this console.' }, { status: 403 });
     }
     return handleApiAccess(req, p, { db: rawEnv.DB, token: rawEnv.CF_ZT_API_TOKEN, account: env.ACCESS_ACCOUNT_ID, aud: env.ACCESS_AUD, actor: email });
