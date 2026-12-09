@@ -73,13 +73,14 @@ function toRows(grants: Grant[]): Row[] {
 const toGrants = (rows: Row[]) => rows.map((r) => (r.scope === 'account' ? { scope: 'account', level: r.level } : { scope: 'newsletter', newsletter_id: r.newsletter_id, level: r.level }));
 
 const card = 'rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900/60';
+const footerButton = 'inline-flex h-9 w-36 items-center justify-center rounded px-4 text-sm disabled:opacity-40';
 const cardTitle = 'text-sm font-medium';
 
 const PRESETS: Array<{ id: string; label: string; hint: string; rows: Row[] }> = [
   { id: 'read-all', label: 'Read all newsletters', hint: '1 permission', rows: [{ scope: 'account', newsletter_id: '', level: 'read' }] },
+  { id: 'read-some', label: 'Read specific newsletters', hint: 'Choose below', rows: [{ scope: 'newsletter', newsletter_id: '', level: 'read' }] },
   { id: 'edit-all', label: 'Edit all newsletters, create and delete newsletters', hint: '1 permission', rows: [{ scope: 'account', newsletter_id: '', level: 'edit' }] },
   { id: 'edit-some', label: 'Edit specific newsletters', hint: 'Choose below', rows: [{ scope: 'newsletter', newsletter_id: '', level: 'edit' }] },
-  { id: 'read-some', label: 'Read specific newsletters', hint: 'Choose below', rows: [{ scope: 'newsletter', newsletter_id: '', level: 'read' }] },
 ];
 const sameRows = (a: Row[], b: Row[]) => a.length === b.length && a.every((r, i) => r.scope === b[i]!.scope && r.level === b[i]!.level && (r.scope === 'account' || r.newsletter_id === ''));
 
@@ -110,12 +111,12 @@ function Permissions({ rows, setRows, newsletters }: { rows: Row[]; setRows: (ro
       <div className="overflow-hidden rounded-md border border-slate-200 dark:border-slate-700">
         {rows.map((r, i) => (
           <div key={i} className="flex flex-wrap items-center gap-2 border-b border-dashed border-slate-200 px-4 py-2.5 dark:border-slate-700">
-            <select aria-label="Scope" className={input} value={r.scope} onChange={(e) => update(i, { scope: e.target.value as Row['scope'] })}>
-              <option value="account">All newsletters (account)</option>
+            <select aria-label="Scope" className={`${input} w-72 max-w-full`} value={r.scope} onChange={(e) => update(i, { scope: e.target.value as Row['scope'] })}>
+              <option value="account">All newsletters</option>
               <option value="newsletter">Specific newsletter</option>
             </select>
             {r.scope === 'newsletter' && (
-              <select aria-label="Newsletter" className={input} value={r.newsletter_id} onChange={(e) => update(i, { newsletter_id: e.target.value })}>
+              <select aria-label="Newsletter" className={`${input} w-72 max-w-full`} value={r.newsletter_id} onChange={(e) => update(i, { newsletter_id: e.target.value })}>
                 <option value="">Choose a newsletter…</option>
                 {newsletters.map((n) => <option key={n.id} value={n.id}>{n.name}</option>)}
               </select>
@@ -209,8 +210,8 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
 
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       <div className="flex items-center justify-end gap-3">
-        <button type="button" className={button} disabled={busy} onClick={onCancel}>Cancel</button>
-        <button type="button" className={primary} disabled={busy || invalid} onClick={() => void submit()}>
+        <button type="button" className={`${footerButton} border border-slate-300 dark:border-slate-600`} disabled={busy} onClick={onCancel}>Cancel</button>
+        <button type="button" className={`${footerButton} bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900`} disabled={busy || invalid} onClick={() => void submit()}>
           {busy ? 'Saving…' : client ? 'Save changes' : 'Create token'}
         </button>
       </div>
