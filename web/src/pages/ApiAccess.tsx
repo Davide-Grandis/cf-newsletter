@@ -174,20 +174,21 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
   }
 
   return (
-    <section className="space-y-4">
-      <div>
+    <section className="overflow-hidden rounded-lg border border-slate-200 dark:border-slate-700">
+      <div className="border-b border-slate-200 bg-slate-50 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/60">
         <div className="flex items-center gap-3">
-          <h2 className="text-xl font-semibold">{client ? 'Edit token' : 'Create token'}</h2>
-          <a href={DOCS_URL} target="_blank" rel="noreferrer" className="rounded-full border border-slate-300 px-2.5 py-0.5 text-xs hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800">View docs</a>
+          <h2 className="text-base font-medium">{client ? 'Edit token' : 'Create token'}</h2>
+          <a href={DOCS_URL} target="_blank" rel="noreferrer" className="rounded-full border border-slate-300 px-2.5 py-0.5 text-xs font-normal hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800">View docs</a>
         </div>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+        <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
           Choose what this token can access{client ? '' : ' and how long it stays valid'}.
         </p>
       </div>
+      <div className="space-y-4 p-4">
 
       <div className={`${card} flex flex-wrap items-center justify-between gap-4 px-4 py-4`}>
         <label htmlFor="api-token-name" className={cardTitle}>Token name</label>
-        <input id="api-token-name" className={`${input} w-full sm:w-3/5`} value={name} maxLength={60} placeholder="e.g. CRM subscriber sync" onChange={(e) => setName(e.target.value)} />
+        <input id="api-token-name" className={`${input} w-full sm:w-3/5`} value={name} maxLength={60} placeholder="Enter token name" onChange={(e) => setName(e.target.value)} />
       </div>
 
       <div className={`${card} space-y-3 p-4`}>
@@ -215,6 +216,7 @@ function CreateTokenPage({ status, newsletters, client, onSaved, onCancel }: {
         <button type="button" className={primary} disabled={busy || invalid} onClick={() => void submit()}>
           {busy ? 'Saving…' : client ? 'Save changes' : 'Create token'}
         </button>
+      </div>
       </div>
     </section>
   );
