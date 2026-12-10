@@ -73,7 +73,7 @@
         ],
         "operationId": "listNewsletters",
         "summary": "List newsletters",
-        "description": "Returns the newsletters the token can read.",
+        "description": "Returns the newsletters the token can read, up to 100 per page.",
         "parameters": [
           {
             "$ref": "#/components/parameters/limit"
@@ -223,7 +223,7 @@
         ],
         "operationId": "updateNewsletter",
         "summary": "Update a newsletter's settings",
-        "description": "Send only the fields to change. `null` clears optional values such as `from_name`, `reply_to_address` and footers.",
+        "description": "Send only the fields to change. `null` clears optional values such as `from_name`, `reply_to_address` and footers. While a campaign for this newsletter is being ingested (a few seconds after its email arrives) the update is refused with 409 `campaign_ingestion_in_progress` and a `Retry-After` header: retry shortly.",
         "parameters": [
           {
             "$ref": "#/components/parameters/newsletterId"
@@ -276,7 +276,7 @@
         ],
         "operationId": "deleteNewsletter",
         "summary": "Delete a newsletter",
-        "description": "Permanently deletes the newsletter with its authors and subscribers. Requires an account-level Edit grant and `?confirm=<newsletterId>`. Newsletters that have campaigns cannot be deleted.",
+        "description": "Permanently deletes the newsletter with its authors and subscribers. Requires an account-level Edit grant and `?confirm=<newsletterId>`. Newsletters that have campaigns cannot be deleted. Large subscriber lists are removed in slices; if one request is not enough it returns 409 with `Retry-After`: send the same request again to continue.",
         "parameters": [
           {
             "$ref": "#/components/parameters/newsletterId"
@@ -479,7 +479,7 @@
         ],
         "operationId": "importAuthors",
         "summary": "Import authors from CSV",
-        "description": "Columns: email, name. The first row is a header. Existing addresses are skipped.",
+        "description": "Columns: email, name. The first row is a header. Existing addresses are skipped. At most 50,000 rows per file and 5 MB per request; split larger files.",
         "parameters": [
           {
             "$ref": "#/components/parameters/newsletterId"
@@ -545,6 +545,9 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -936,7 +939,7 @@
         ],
         "operationId": "exportSubscribers",
         "summary": "Export subscribers as CSV",
-        "description": "Accepts the same filters as the list endpoint.",
+        "description": "Accepts the same filters as the list endpoint. The file is streamed, so lists of any size can be exported.",
         "parameters": [
           {
             "$ref": "#/components/parameters/newsletterId"
@@ -996,7 +999,7 @@
         ],
         "operationId": "importSubscribers",
         "summary": "Import subscribers from CSV",
-        "description": "Columns are matched by header name (email, first name, last name, verified, date subscribed, tracking consent). Existing emails are skipped; rows without a first name are rejected. For syncing, prefer the bulk endpoint.",
+        "description": "Columns are matched by header name (email, first name, last name, verified, date subscribed, tracking consent). Existing emails are skipped; rows without a first name are rejected. For syncing, prefer the bulk endpoint. At most 50,000 rows per file and 5 MB per request; split larger files.",
         "parameters": [
           {
             "$ref": "#/components/parameters/newsletterId"
@@ -1065,6 +1068,9 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "413": {
+            "$ref": "#/components/responses/PayloadTooLarge"
           }
         }
       }
@@ -1488,7 +1494,7 @@
         "schema": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 1000,
+          "maximum": 100,
           "default": 20
         }
       },
@@ -1582,6 +1588,16 @@
             }
           }
         },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "PayloadTooLarge": {
+        "description": "The body or the file is too large (payload_too_large). Split it and send it in parts.",
         "content": {
           "application/json": {
             "schema": {

@@ -50,13 +50,15 @@ function fixture() {
       ('t-acc-read', '*', 'read'), ('t-acc-edit', '*', 'edit'), ('t-a-edit', 'nl-a', 'edit'), ('t-a-read', 'nl-a', 'read'),
       ('t-off', '*', 'edit'), ('t-old', '*', 'edit');
   `);
+  // Counts D1 round trips the way Workers does: every query is one, a whole batch() is one.
+  let queries = 0;
   const prepare = (sql: string, params: unknown[] = []) => ({
     bind(...values: unknown[]) { return prepare(sql, values); },
-    async all() { return { results: sqlite.prepare(sql).all(...params as never[]) }; },
-    async first() { return sqlite.prepare(sql).get(...params as never[]) ?? null; },
-    async run() { return { meta: sqlite.prepare(sql).run(...params as never[]) }; },
+    async all() { queries++; return { results: sqlite.prepare(sql).all(...params as never[]) }; },
+    async first() { queries++; return sqlite.prepare(sql).get(...params as never[]) ?? null; },
+    async run() { queries++; return { meta: sqlite.prepare(sql).run(...params as never[]) }; },
   });
-  const db = { prepare, async batch(s: Array<{ run(): Promise<unknown> }>) { const o = []; for (const x of s) o.push(await x.run()); return o; } } as unknown as D1Database;
+  const db = { prepare, async batch(s: Array<{ run(): Promise<unknown> }>) { const before = queries; const o = []; for (const x of s) o.push(await x.run()); queries = before + 1; return o; } } as unknown as D1Database;
   const env = { DB: db, ASSETS: { fetch: async () => new Response('spa') }, ASSETS_R2: {}, ARCHIVE: {} } as unknown as Env;
   const waits: Promise<unknown>[] = [];
   const ctx = { waitUntil(p: Promise<unknown>) { waits.push(p); }, passThroughOnException() {} } as unknown as ExecutionContext;
@@ -69,11 +71,11 @@ function fixture() {
     const text = await res.text();
     let json: any = null;
     try { json = JSON.parse(text); } catch {}
-    return { status: res.status, json, text };
+    return { status: res.status, json, text, headers: res.headers };
   };
   const row = (q: string, ...p: unknown[]) => sqlite.prepare(q).get(...p as never[]) as Record<string, any> | undefined;
   const rows = (q: string, ...p: unknown[]) => sqlite.prepare(q).all(...p as never[]) as Array<Record<string, any>>;
-  return { call, row, rows, sqlite, db };
+  return { call, row, rows, sqlite, db, queries: () => queries };
 }
 
 beforeEach(() => { resetAccessCaches(); resetApiCaches(); });
@@ -339,4 +341,91 @@ test('migration 0017 renames existing duplicate token names, then enforces uniqu
   assert.deepEqual(names, ['CRM', 'crm (bbbbbbbb)', 'Other']);
   assert.throws(() => sqlite.exec("INSERT INTO api_clients (id, client_id, name, created_by) VALUES ('4', 'd.access', 'OTHER', 'x')"), /UNIQUE/);
   sqlite.exec(readFileSync(resolve(root, 'db/updates/0017_api_client_unique_name.sql'), 'utf8'));
+});
+
+const csv = (header: string, count: number, line: (i: number) => string) => [header, ...Array.from({ length: count }, (_, i) => line(i))].join('\n');
+const fill = (f: ReturnType<typeof fixture>, nid: string, count: number) => f.sqlite.exec(
+  `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count}) ` +
+  `INSERT INTO subscribers (newsletter_id, email, first_name, token) SELECT '${nid}', 'u' || i || '@example.com', 'U' || i, 't' || i FROM n`);
+
+test('large imports stay far below the 1000 queries a Worker may make', async () => {
+  const f = fixture();
+  const before = f.queries();
+  const res = await f.call('POST', '/api/v1/newsletters/nl-a/subscribers/import', { as: 'a-edit.access', raw: csv('email,first name', 3000, (i) => `p${i}@example.com,P${i}`) });
+  assert.equal(res.status, 200, res.text);
+  assert.equal(res.json.added, 3000);
+  assert.equal(f.row("SELECT COUNT(*) AS n FROM subscribers WHERE newsletter_id = 'nl-a'")!.n, 3000);
+  assert.ok(f.queries() - before < 60, `${f.queries() - before} queries`);
+  const again = await f.call('POST', '/api/v1/newsletters/nl-a/subscribers/import', { as: 'a-edit.access', raw: csv('email,first name', 3000, (i) => `P${i}@EXAMPLE.com,P${i}`) });
+  assert.equal(again.json.duplicated, 3000, 'case-insensitive duplicates are still skipped');
+  const authors = await f.call('POST', '/api/v1/newsletters/nl-a/authors/import', { as: 'a-edit.access', raw: csv('email,name', 1500, (i) => `a${i}@example.com,A${i}`) });
+  assert.equal(authors.json.added, 1500);
+  assert.equal(f.row("SELECT COUNT(*) AS n FROM authors WHERE newsletter_id = 'nl-a'")!.n, 1500);
+  const tooMany = await f.call('POST', '/api/v1/newsletters/nl-a/subscribers/import', { as: 'a-edit.access', raw: csv('email,first name', 50_001, (i) => `x${i}@example.com,X`) });
+  assert.equal(tooMany.status, 413);
+  assert.match(tooMany.json.error.message, /50000 per import/);
+});
+
+test('exports stream in pages and never hold the whole list in one query', async () => {
+  const f = fixture();
+  fill(f, 'nl-b', 10);
+  const beforeSmall = f.queries();
+  await f.call('GET', '/api/v1/newsletters/nl-b/subscribers/export', { as: 'acc-read.access' });
+  const small = f.queries() - beforeSmall;
+  fill(f, 'nl-a', 4500);
+  const before = f.queries();
+  const res = await f.call('GET', '/api/v1/newsletters/nl-a/subscribers/export', { as: 'acc-read.access' });
+  assert.equal(res.status, 200);
+  const lines = res.text.trimEnd().split('\r\n');
+  assert.equal(lines.length, 4501);
+  assert.equal(new Set(lines.slice(1).map((l) => l.split(',')[1])).size, 4500, 'every subscriber exactly once');
+  assert.ok(f.queries() - before - small <= 3, `${f.queries() - before} queries for 4500 rows vs ${small} for 10`);
+  const filtered = await f.call('GET', '/api/v1/newsletters/nl-a/subscribers/export?status=unsubscribed', { as: 'a-read.access' });
+  assert.equal(filtered.text.trimEnd().split('\r\n').length, 1, 'filters still apply');
+});
+
+test('deleting a newsletter with a very large list is done in slices, and never touches one that has campaigns', async () => {
+  const f = fixture();
+  fill(f, 'nl-b', 12_000);
+  f.sqlite.exec("INSERT INTO campaigns (id, newsletter_id, subject, sent_by) VALUES ('c1', 'nl-a', 'Hi', 'a@example.com')");
+  fill(f, 'nl-a', 50);
+  assert.equal((await f.call('DELETE', '/api/v1/newsletters/nl-a?confirm=nl-a', { as: 'acc-edit.access' })).status, 409);
+  assert.equal(f.row("SELECT COUNT(*) AS n FROM subscribers WHERE newsletter_id = 'nl-a'")!.n, 50, 'nothing is removed when the delete is refused');
+  const before = f.queries();
+  assert.equal((await f.call('DELETE', '/api/v1/newsletters/nl-b?confirm=nl-b', { as: 'acc-edit.access' })).status, 200);
+  assert.equal(f.row("SELECT COUNT(*) AS n FROM subscribers WHERE newsletter_id = 'nl-b'")!.n, 0);
+  assert.equal(f.rows("SELECT 1 FROM newsletters WHERE id = 'nl-b'").length, 0);
+  assert.ok(f.queries() - before < 30, `${f.queries() - before} queries`);
+});
+
+test('a newsletter cannot be updated while one of its campaigns is being ingested', async () => {
+  const f = fixture();
+  const patch = () => f.call('PATCH', '/api/v1/newsletters/nl-a', { as: 'acc-edit.access', body: { from_name: 'Team' } });
+  const campaign = (extra: string) => f.sqlite.exec(`DELETE FROM campaigns; INSERT INTO campaigns (id, newsletter_id, subject, sent_by, ${extra.split('|')[0]}) VALUES ('c1', 'nl-a', 'Hi', 'a@example.com', ${extra.split('|')[1]})`);
+  campaign("status, released_at, created_at|'sending', NULL, datetime('now')");
+  const blocked = await patch();
+  assert.equal(blocked.status, 409);
+  assert.equal(blocked.json.error.code, 'campaign_ingestion_in_progress');
+  assert.equal(blocked.headers.get('retry-after'), '30');
+  assert.equal(f.row("SELECT from_name FROM newsletters WHERE id = 'nl-a'")!.from_name, null, 'nothing was changed');
+  assert.equal((await f.call('PATCH', '/api/v1/newsletters/nl-b', { as: 'acc-edit.access', body: { from_name: 'Other' } })).status, 200, 'other newsletters are not affected');
+  campaign("status, released_at, created_at|'sending', datetime('now'), datetime('now')");
+  assert.equal((await patch()).status, 200, 'ingestion finished once the campaign is released');
+  campaign("status, released_at, created_at|'sending', NULL, datetime('now', '-20 minutes')");
+  assert.equal((await patch()).status, 200, 'an ingest that crashed long ago does not block forever');
+  campaign("status, approval_state, approval_decided_at|'queued', 'approved', datetime('now')");
+  assert.equal((await patch()).status, 409, 'an approved campaign is still being turned into sends');
+  campaign("status, approval_state, approval_decided_at|'queued', 'pending', NULL");
+  assert.equal((await patch()).status, 200, 'a campaign waiting for approval is fully ingested');
+  assert.equal((await f.call('PATCH', '/api/v1/newsletters/nope', { as: 'acc-edit.access', body: { from_name: 'x' } })).status, 404);
+});
+
+test('request bodies and page sizes are bounded', async () => {
+  const f = fixture();
+  const big = await f.call('POST', '/api/v1/newsletters/nl-a/subscribers/bulk', { as: 'a-edit.access', raw: 'x'.repeat(6 * 1024 * 1024) });
+  assert.equal(big.status, 413);
+  f.sqlite.exec("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 150) INSERT INTO newsletters (id, name, inbound_address, slug) SELECT 'x' || i, 'News ' || i, 'n' || i || '@example.com', 's' || i FROM n");
+  const page = await f.call('GET', '/api/v1/newsletters?limit=1000', { as: 'acc-read.access' });
+  assert.equal(page.json.items.length, 100);
+  assert.equal(page.json.next_cursor, 100);
 });

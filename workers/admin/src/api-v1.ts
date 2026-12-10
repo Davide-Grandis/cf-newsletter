@@ -267,7 +267,8 @@ async function normalizeResponse(res: Response): Promise<Response> {
   if (!res.ok) {
     if (body && typeof body.error === 'object') return new Response(JSON.stringify(body), { status: res.status, headers });
     const message = typeof body?.error === 'string' ? body.error : `Request failed (HTTP ${res.status}).`;
-    return v1Error(res.status >= 500 ? 500 : res.status, null, res.status >= 500 ? 'The request could not be completed.' : message);
+    const retry = res.headers.get('retry-after');
+    return v1Error(res.status >= 500 ? 500 : res.status, typeof body?.code === 'string' ? body.code : null, res.status >= 500 ? 'The request could not be completed.' : message, retry ? { 'retry-after': retry } : {});
   }
   headers.delete('content-length');
   return new Response(JSON.stringify(publicShape(body)), { status: res.status, headers });
@@ -462,6 +463,28 @@ async function runNative(route: Extract<V1Route, { kind: 'native' }>, req: Reque
 
 const MAX_BODY_BYTES = 5 * 1024 * 1024;
 
+/** Reads a request body, giving up (null) as soon as it exceeds `max` bytes, even without a Content-Length header. */
+export async function readBounded(req: Request, max: number): Promise<Uint8Array | null> {
+  if (!req.body) return new Uint8Array();
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) { await reader.cancel().catch(() => {}); return null; }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) { out.set(c, at); at += c.byteLength; }
+  return out;
+}
+
+/** Largest page of newsletters one request may ask for (each newsletter's counts are computed per row). */
+export const NEWSLETTERS_PAGE_MAX = 100;
+
 export type Delegate = (req: Request, principal: ApiPrincipal) => Promise<Response>;
 
 export async function handleV1(req: Request, db: D1Database, ctx: Pick<ExecutionContext, 'waitUntil'>, delegate: Delegate, fetcher: typeof fetch = fetch): Promise<Response> {
@@ -485,6 +508,12 @@ export async function handleV1(req: Request, db: D1Database, ctx: Pick<Execution
   if (route === null) return v1Error(404, 'not_found', 'Unknown endpoint.');
   if (route === 'method') return v1Error(405, null, 'Method not allowed for this endpoint.');
   if (Number(req.headers.get('content-length') ?? 0) > MAX_BODY_BYTES) return v1Error(413, null, 'Request body too large.');
+  let request = req;
+  if (method !== 'GET' && method !== 'HEAD') {
+    const bytes = await readBounded(req, MAX_BODY_BYTES);
+    if (!bytes) return v1Error(413, null, 'Request body too large.');
+    request = new Request(req.url, { method, headers: req.headers, body: bytes.byteLength ? bytes : undefined });
+  }
 
   const mutating = method !== 'GET';
   const nid = route.kind === 'me' ? undefined : route.nid;
@@ -524,11 +553,14 @@ export async function handleV1(req: Request, db: D1Database, ctx: Pick<Execution
         return finish(v1Error(400, 'confirmation_required', 'Deleting a newsletter requires ?confirm=<newsletter id>.'));
       }
     }
-    if (route.kind === 'native') return finish(await normalizeResponse(await runNative(route, req, db)));
+    if (route.kind === 'native') return finish(await normalizeResponse(await runNative(route, request, db)));
     const internal = new URL(url);
     internal.pathname = route.path;
     internal.searchParams.delete('confirm');
-    return finish(await normalizeResponse(await delegate(new Request(internal, req), principal)));
+    if (path === '/newsletters' && method === 'GET' && internal.searchParams.has('limit')) {
+      internal.searchParams.set('limit', String(Math.min(Number(internal.searchParams.get('limit')) || 20, NEWSLETTERS_PAGE_MAX)));
+    }
+    return finish(await normalizeResponse(await delegate(new Request(internal, request), principal)));
   } catch (error) {
     if (error instanceof SyntaxError) return finish(v1Error(400, 'invalid_json', 'The request body must be valid JSON.'));
     console.error('API v1 request failed', error);

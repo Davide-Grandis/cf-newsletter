@@ -48,6 +48,7 @@ import {
 } from '../../../shared/settings';
 import { countSentSince, computeDemand, loadWarmupState, writeLog } from '../../../shared/db';
 import type { QueueMessage } from '../../../shared/types';
+import { INGESTION_CONFLICT, NEWSLETTER_BEING_INGESTED_SQL } from '../../../shared/ingestion';
 
 export interface Env {
   UPDATER?: Service<Updater>;
@@ -117,6 +118,14 @@ const CAMPAIGN_RECIPIENTS_SQL =
 // campaigns), and nothing while it waits for approval or if it was never approved.
 const CAMPAIGN_STARTED_SQL =
   "CASE WHEN c.approval_state IN ('pending','approved','rejected','expired') THEN NULL ELSE COALESCE(c.released_at, c.created_at) END";
+
+// Work limits that keep every operation inside a Worker invocation (D1: 1000 queries per invocation;
+// a db.batch() counts as one, bound parameters per statement: 100).
+const IMPORT_MAX_ROWS = 50_000;
+const IMPORT_BATCH = 100;
+const EXPORT_PAGE_ROWS = 2000;
+const DELETE_SLICE_ROWS = 5000;
+const MAX_DELETE_SLICES = 300;
 
 const BRANDING_LOGO_KEY = 'branding/logo';
 const MAX_BRANDING_LOGO_BYTES = 256 * 1024;
@@ -1568,10 +1577,17 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         binds.push(nid);
         try {
           const res = await env.DB
-            .prepare(`UPDATE newsletters SET ${sets.join(', ')} WHERE id = ?`)
-            .bind(...binds)
+            .prepare(`UPDATE newsletters SET ${sets.join(', ')} WHERE id = ? AND NOT ${NEWSLETTER_BEING_INGESTED_SQL}`)
+            .bind(...binds, nid)
             .run();
-          if (!res.meta?.changes) return Response.json({ error: 'not found' }, { status: 404 });
+          if (!res.meta?.changes) {
+            const exists = await env.DB.prepare('SELECT 1 AS x FROM newsletters WHERE id = ?').bind(nid).first();
+            if (!exists) return Response.json({ error: 'not found' }, { status: 404 });
+            return Response.json(
+              { error: INGESTION_CONFLICT.message, code: INGESTION_CONFLICT.code },
+              { status: 409, headers: { 'retry-after': String(INGESTION_CONFLICT.retryAfterSeconds) } },
+            );
+          }
           if (approvalAudit) {
             await writeLog(env.DB, {
               level: approvalAudit.to ? 'info' : 'warn', source: 'admin', event: 'admin.approval_setting_changed', newsletterId: nid,
@@ -1612,6 +1628,23 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
           .bind(nid)
           .first<{ inbound_address: string }>();
         if (!cur) return Response.json({ error: 'not found' }, { status: 404 });
+        const hasCampaigns = await env.DB
+          .prepare('SELECT COUNT(*) AS n FROM campaigns WHERE newsletter_id = ?')
+          .bind(nid)
+          .first<{ n: number }>();
+        if ((hasCampaigns?.n ?? 0) > 0) return Response.json({ error: 'Cannot delete, the newsletter has campaigns' }, { status: 409 });
+        // A big list is removed in slices so no single statement or invocation runs into the
+        // Workers/D1 limits. A retry continues where a partial run stopped.
+        for (let slice = 0; ; slice++) {
+          if (slice >= MAX_DELETE_SLICES) {
+            return Response.json({ error: 'This newsletter has too many subscribers to delete in one request. Run the delete again to continue.' }, { status: 409, headers: { 'retry-after': '5' } });
+          }
+          const res = await env.DB
+            .prepare('DELETE FROM subscribers WHERE id IN (SELECT id FROM subscribers WHERE newsletter_id = ? LIMIT ?)')
+            .bind(nid, DELETE_SLICE_ROWS)
+            .run();
+          if ((res.meta?.changes ?? 0) < DELETE_SLICE_ROWS) break;
+        }
         const results = await env.DB.batch([
           env.DB
             .prepare(
@@ -1728,8 +1761,16 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         .all<{ email: string }>();
       const seen = new Set((existing.results ?? []).map((r) => r.email.toLowerCase()));
       const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      if (lines.length - 1 > IMPORT_MAX_ROWS) {
+        return Response.json({ error: `The file has ${lines.length - 1} rows; the limit is ${IMPORT_MAX_ROWS} per import. Split the file and import it in parts.` }, { status: 413 });
+      }
       let added = 0;
       let duplicated = 0;
+      let pending: D1PreparedStatement[] = [];
+      const flush = async () => {
+        if (pending.length) await env.DB.batch(pending);
+        pending = [];
+      };
       for (const line of lines.slice(1)) {
         const cols = splitCsvLine(line);
         const email = (cols[0] ?? '').trim().toLowerCase();
@@ -1737,12 +1778,13 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         if (seen.has(email)) { duplicated++; continue; }
         seen.add(email);
         const name = (cols[1] ?? '').trim() || null;
-        await env.DB
+        pending.push(env.DB
           .prepare('INSERT INTO authors (newsletter_id, email, name) VALUES (?, ?, ?) ON CONFLICT(newsletter_id, email) DO NOTHING')
-          .bind(nid, email, name)
-          .run();
+          .bind(nid, email, name));
         added++;
+        if (pending.length >= IMPORT_BATCH) await flush();
       }
+      await flush();
       return Response.json({ ok: true, added, duplicated });
     }
 
@@ -1850,39 +1892,41 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         const like = `%${q.replace(/[%_]/g, (c) => '\\' + c)}%`;
         binds.push(like, like, like, like);
       }
-      const [{ results }, nlRow] = await Promise.all([
-        env.DB
-          .prepare(
-            `SELECT email, first_name, last_name, verified, status, bounce_count, last_bounce_type, last_bounce_code, subscribed_at, tracking_consent, tracking_consent_at FROM subscribers ` +
-              `WHERE ${where.join(' AND ')} ORDER BY email ASC`,
-          )
-          .bind(...binds)
-          .all<{ email: string; first_name: string | null; last_name: string | null; verified: number; status: string; bounce_count: number; last_bounce_type: string | null; last_bounce_code: string | null; subscribed_at: string; tracking_consent: number; tracking_consent_at: string | null }>(),
-        env.DB.prepare('SELECT name FROM newsletters WHERE id = ?').bind(nid).first<{ name: string }>(),
-      ]);
+      const nlRow = await env.DB.prepare('SELECT name FROM newsletters WHERE id = ?').bind(nid).first<{ name: string }>();
       const nlName = nlRow?.name ?? '';
       const header = 'Newsletter,Email,First name,Last name,Verified,Status,Bounces,Last bounce type,Last bounce code,Date subscribed,Tracking consent,Tracking consent date';
-      const lines = (results ?? []).map((r) =>
-        [
-          nlName,
-          r.email,
-          r.first_name ?? '',
-          r.last_name ?? '',
-          r.verified ? 'True' : 'False',
-          r.status,
-          String(r.bounce_count ?? 0),
-          r.last_bounce_type ?? '',
-          r.last_bounce_code ?? '',
-          fmtDate(r.subscribed_at),
-          r.tracking_consent ? 'True' : 'False',
-          fmtDate(r.tracking_consent_at),
-        ]
-          .map(csvCell)
-          .join(','),
-      );
-      const csv = [header, ...lines].join('\r\n') + '\r\n';
+      type ExportRow = { email: string; first_name: string | null; last_name: string | null; verified: number; status: string; bounce_count: number; last_bounce_type: string | null; last_bounce_code: string | null; subscribed_at: string; tracking_consent: number; tracking_consent_at: string | null };
+      // Streamed page by page (keyed on the unique email) so a large list never sits in memory
+      // or in one query result, and each page is a single D1 query.
+      let after: string | null = null;
+      let headerSent = false;
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          const encoder = new TextEncoder();
+          if (!headerSent) {
+            headerSent = true;
+            controller.enqueue(encoder.encode(header + '\r\n'));
+            return;
+          }
+          const { results } = await env.DB
+            .prepare(
+              `SELECT email, first_name, last_name, verified, status, bounce_count, last_bounce_type, last_bounce_code, subscribed_at, tracking_consent, tracking_consent_at FROM subscribers ` +
+                `WHERE ${where.join(' AND ')}${after === null ? '' : ' AND email > ?'} ORDER BY email ASC LIMIT ${EXPORT_PAGE_ROWS}`,
+            )
+            .bind(...binds, ...(after === null ? [] : [after]))
+            .all<ExportRow>();
+          const rows = results ?? [];
+          if (!rows.length) { controller.close(); return; }
+          after = rows[rows.length - 1]!.email;
+          controller.enqueue(encoder.encode(rows.map((r) =>
+            [nlName, r.email, r.first_name ?? '', r.last_name ?? '', r.verified ? 'True' : 'False', r.status, String(r.bounce_count ?? 0),
+              r.last_bounce_type ?? '', r.last_bounce_code ?? '', fmtDate(r.subscribed_at), r.tracking_consent ? 'True' : 'False', fmtDate(r.tracking_consent_at)]
+              .map(csvCell).join(',') + '\r\n').join('')));
+          if (rows.length < EXPORT_PAGE_ROWS) controller.close();
+        },
+      });
       const stamp = new Date().toISOString().slice(0, 10);
-      return new Response(csv, {
+      return new Response(body, {
         headers: {
           'content-type': 'text/csv; charset=utf-8',
           'content-disposition': `attachment; filename="subscribers-${stamp}.csv"`,
@@ -1919,9 +1963,17 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
       const dIdx = fi('date subscribed', 4);
       const tcIdx = fi('tracking consent', 5);
       const tdIdx = fi('tracking consent date', -1);
+      if (lines.length - 1 > IMPORT_MAX_ROWS) {
+        return Response.json({ error: `The file has ${lines.length - 1} rows; the limit is ${IMPORT_MAX_ROWS} per import. Split the file and import it in parts.` }, { status: 413 });
+      }
       let added = 0;
       let duplicated = 0;
       let rejected = 0;
+      let pending: D1PreparedStatement[] = [];
+      const flush = async () => {
+        if (pending.length) await env.DB.batch(pending);
+        pending = [];
+      };
       for (const line of lines.slice(1)) {
         const cols = splitCsvLine(line);
         const email = (cols[eIdx] ?? '').trim();
@@ -1942,16 +1994,17 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         const consent = parseBool(cols[tcIdx]) ? 1 : 0;
         const consentAt = consent ? fmtDate((cols[tdIdx] ?? '').trim()) : '';
         const token = crypto.randomUUID();
-        await env.DB
+        pending.push(env.DB
           .prepare(
             "INSERT INTO subscribers (newsletter_id, email, first_name, last_name, verified, subscribed_at, tracking_consent, tracking_consent_at, token) " +
               "VALUES (?, ?, ?, ?, ?, COALESCE(NULLIF(?, ''), datetime('now')), ?, CASE WHEN ? = 1 THEN COALESCE(NULLIF(?, ''), datetime('now')) END, ?) " +
               "ON CONFLICT(newsletter_id, email) DO NOTHING",
           )
-          .bind(nid, email, firstName, cleanName(cols[lnIdx]), verified, subscribedAt, consent, consent, consentAt, token)
-          .run();
+          .bind(nid, email, firstName, cleanName(cols[lnIdx]), verified, subscribedAt, consent, consent, consentAt, token));
         added++;
+        if (pending.length >= IMPORT_BATCH) await flush();
       }
+      await flush();
       return Response.json({ ok: true, added, duplicated, rejected });
     }
     // Resend confirmation (verify) email to an unverified subscriber.
@@ -3002,6 +3055,7 @@ function routingRulesPath(env: Env, suffix = ''): string {
 async function cfJson(env: Env, urlStr: string, init: RequestInit = {}): Promise<any> {
   const res = await fetch(urlStr, {
     ...init,
+    signal: AbortSignal.timeout(20_000),
     headers: {
       authorization: `Bearer ${env.CF_API_TOKEN}`,
       'content-type': 'application/json',
@@ -3152,6 +3206,7 @@ function listPath(env: Env, suffix = ''): string {
 async function cfZtJson(env: Env, urlStr: string, init: RequestInit = {}): Promise<any> {
   const res = await fetch(urlStr, {
     ...init,
+    signal: AbortSignal.timeout(20_000),
     headers: {
       authorization: `Bearer ${env.CF_ZT_API_TOKEN}`,
       'content-type': 'application/json',
