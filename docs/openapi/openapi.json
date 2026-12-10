@@ -3,7 +3,7 @@
   "info": {
     "title": "CF Newsletter API",
     "version": "1.0.0",
-    "description": "Manage newsletters, their settings, authors and subscribers. Requests are authenticated with an API token created in the console under Settings -> API access: send its Client ID and Client Secret in the `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers.\n\nCreated with the product release 2.8.0 or later. The v1 contract only changes additively."
+    "description": "Manage newsletters, their settings, authors and subscribers. Requests are authenticated with an API token created in the console under Settings -> API access: send its Client ID and Client Secret in the `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers.\n\nCreated with the product release 3.0.0 or later. The v1 contract only changes additively."
   },
   "servers": [
     {
