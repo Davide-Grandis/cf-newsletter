@@ -67,10 +67,12 @@ const linkMode = totalAttBytes > Number(env.ATTACHMENT_LINK_THRESHOLD_BYTES);
 ```
 
 If total attachment bytes exceed `ATTACHMENT_LINK_THRESHOLD_BYTES` (default
-8 MB), the campaign is flagged `link_mode = 1`. The consumer will then
-*not* attach the files but render signed download URLs in the HTML
-instead, served by the tracker worker. This keeps the per-recipient MIME
-under Email Sending size limits.
+1 MiB), the campaign is flagged `link_mode = 1`. The consumer will then
+*not* attach the regular files but render signed download URLs in the HTML
+instead, served by the tracker worker (inline images stay embedded). This
+keeps the per-recipient MIME under `MAX_RAW_BYTES` (default 5 MiB). The
+estimated message size is then checked against `MAX_RAW_BYTES` and the
+message is rejected if it is too large.
 
 **5. Persist + archive.** Inserts `campaigns(status='sending', ...)`,
 uploads the raw `.eml` to R2 at `campaigns/<id>/raw.eml`, and inserts one

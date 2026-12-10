@@ -65,7 +65,9 @@ The checks, in order:
 attachments.length > MAX_ATTACHMENT_COUNT
 ```
 
-Default: 10. Counting includes both inline and regular attachments.
+Default: 30. Counting includes both inline and regular attachments. This check
+runs first and is independent of link mode: link mode does not lift the count
+limit.
 
 ### 2.2 Per-file size cap
 
@@ -73,7 +75,7 @@ Default: 10. Counting includes both inline and regular attachments.
 attachment.byteLength > MAX_ATTACHMENT_BYTES
 ```
 
-Default: 10 MiB (10,485,760 bytes). Each file is checked independently.
+Default: 3 MiB (3,145,728 bytes). Each file is checked independently.
 
 ### 2.3 Blocked extensions
 
@@ -96,23 +98,32 @@ Default: `image/*, application/pdf, text/plain, text/csv, application/zip`.
 sum(all attachment bytes) > MAX_TOTAL_ATTACHMENT_BYTES
 ```
 
-Default: 20 MiB (20,971,520 bytes).
+Default: 12 MiB (12,582,912 bytes). Evaluated after the per-file checks (2.2–2.4)
+have passed for every attachment. Link mode does not lift this limit.
+
+Platform ceiling: Cloudflare Email Routing rejects inbound messages larger than
+25 MiB before the ingest worker runs. Attachments are base64-encoded in the
+inbound message (about +33%), so total attachment bytes above roughly 18 MiB
+cannot arrive regardless of this setting.
 
 ### 2.6 Message size estimate
 
 After attachment validation, the ingest worker estimates the final MIME size of
 the outgoing message (`shared/mime.ts → estimateRawSize()`). In **link mode**,
-regular attachments are counted as zero bytes (they are sent as URLs, not
-inline). If the estimate exceeds `MAX_RAW_BYTES` (default 39 MB), the message is
-rejected — not an attachment-specific check, but it is the final guard before
-archiving.
+regular attachments are not counted (they are sent as URLs, not embedded);
+inline (`cid:`) images, the HTML and the text body still are. If the estimate
+exceeds `MAX_RAW_BYTES` (default 5 MiB), the message is rejected — not an
+attachment-specific check, but it is the final guard before archiving.
+
+`MAX_RAW_BYTES` is an application setting, not a platform limit. Cloudflare Email
+Service allows messages up to 25 MiB (inbound and outbound).
 
 ---
 
 ## 3. Link mode
 
 When the **total attachment bytes** (`sum(size)` over all attachments, inline and
-regular) exceeds `ATTACHMENT_LINK_THRESHOLD_BYTES` (default 8 MiB), the campaign
+regular) exceeds `ATTACHMENT_LINK_THRESHOLD_BYTES` (default 1 MiB), the campaign
 is stored with `link_mode = 1`.
 
 In link mode:
@@ -200,13 +211,13 @@ Settings resolve from the D1 `settings` table → built-in defaults in
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `MAX_ATTACHMENT_BYTES` | `10485760` (10 MiB) | Per-file size cap. Files over this are rejected at ingest. |
-| `MAX_TOTAL_ATTACHMENT_BYTES` | `20971520` (20 MiB) | Sum of all attachments per campaign. |
-| `MAX_ATTACHMENT_COUNT` | `10` | Maximum number of attachments per campaign. |
+| `MAX_ATTACHMENT_BYTES` | `3145728` (3 MiB) | Per-file size cap. Files over this are rejected at ingest. |
+| `MAX_TOTAL_ATTACHMENT_BYTES` | `12582912` (12 MiB) | Sum of all attachments per campaign. |
+| `MAX_ATTACHMENT_COUNT` | `30` | Maximum number of attachments per campaign. |
 | `ALLOWED_MIME` | `image/*, application/pdf, text/plain, text/csv, application/zip` | Comma-separated allow-list; `*` and `type/*` wildcards are supported. |
 | `BLOCKED_EXTENSIONS` | `exe, js, bat, cmd, scr, com, vbs, ps1` | Comma-separated extension block-list (checked before MIME). |
-| `ATTACHMENT_LINK_THRESHOLD_BYTES` | `8388608` (8 MiB) | Total attachment size above which link mode is activated. |
-| `MAX_RAW_BYTES` | `39000000` (≈37 MiB) | Final MIME size cap applied after all other checks. |
+| `ATTACHMENT_LINK_THRESHOLD_BYTES` | `1048576` (1 MiB) | Total attachment size above which link mode is activated. |
+| `MAX_RAW_BYTES` | `5242880` (5 MiB) | Final estimated MIME size cap applied after all other checks. |
 
 ### Secrets
 

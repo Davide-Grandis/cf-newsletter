@@ -141,8 +141,8 @@ export const SETTINGS_DEFAULTS: Record<SettingKey, string> = {
   // enabling Turnstile protection for public signup.
   TURNSTILE_SITE_KEY: '',
   MAX_ATTACHMENT_BYTES: '3145728',
-  MAX_TOTAL_ATTACHMENT_BYTES: '10485760',
-  MAX_ATTACHMENT_COUNT: '10',
+  MAX_TOTAL_ATTACHMENT_BYTES: '12582912',
+  MAX_ATTACHMENT_COUNT: '30',
   ALLOWED_MIME: 'image/*,application/pdf,text/plain,text/csv,application/zip',
   BLOCKED_EXTENSIONS: 'exe,js,bat,cmd,scr,com,vbs,ps1',
   ATTACHMENT_LINK_THRESHOLD_BYTES: '1048576',
