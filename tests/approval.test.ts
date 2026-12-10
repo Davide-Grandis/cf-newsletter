@@ -144,6 +144,8 @@ test('an email refused at ingest tells its author why, once, and creates no camp
   assert.match(mail.subject, /^Email not accepted: Antarctica <42>/);
   assert.match(mail.raw, /Too many attachments \(31 &gt; 30\)|Too many attachments \(31 > 30\)/);
   assert.match(mail.raw, /In-Reply-To: <m9@example\.org>/);
+  assert.match(mail.raw, /Content-ID: <logo>/i, 'The logo is attached');
+  assert.match(mail.raw, /<img src=3D"cid:logo"|<img src="cid:logo"/, 'The logo is referenced in the body');
   assert.ok(f.row('SELECT notified_at FROM ingest_rejections').notified_at);
   assert.equal(f.row('SELECT COUNT(*) AS n FROM campaigns').n, 0);
 });
