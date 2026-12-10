@@ -410,7 +410,20 @@ test('a newsletter cannot be updated while one of its campaigns is being ingeste
   assert.equal(f.row("SELECT from_name FROM newsletters WHERE id = 'nl-a'")!.from_name, null, 'nothing was changed');
   assert.equal((await f.call('PATCH', '/api/v1/newsletters/nl-b', { as: 'acc-edit.access', body: { from_name: 'Other' } })).status, 200, 'other newsletters are not affected');
   campaign("status, released_at, created_at|'sending', datetime('now'), datetime('now')");
-  assert.equal((await patch()).status, 200, 'ingestion finished once the campaign is released');
+  const sending = await patch();
+  assert.equal(sending.status, 409, 'once released, the campaign is being delivered');
+  assert.equal(sending.json.error.code, 'campaign_sending_in_progress');
+  assert.equal(sending.headers.get('retry-after'), null);
+  for (const body of [{ name: 'Alpha news' }, { reply_to_address: 'reply@example.com' }, { allow_public_signup: true }, { require_approval: false }, { inbound_address: 'alpha2@example.com' }]) {
+    assert.equal((await f.call('PATCH', '/api/v1/newsletters/nl-a', { as: 'acc-edit.access', body })).status, 200, `${Object.keys(body)[0]} can change while sending`);
+  }
+  for (const body of [{ from_address: 'a@example.com' }, { footer_html: '<p>x</p>' }, { footer_text: 'x' }, { footer_incoming: true }, { mail_merge_enabled: true }, { mail_merge_html: '<p>x</p>' }, { tracking_enabled: false }]) {
+    assert.equal((await f.call('PATCH', '/api/v1/newsletters/nl-a', { as: 'acc-edit.access', body })).status, 409, `${Object.keys(body)[0]} is held while sending`);
+  }
+  campaign("status, released_at, created_at, delivery_state|'sending', datetime('now'), datetime('now'), 'paused'");
+  assert.equal((await patch()).status, 200, 'a paused campaign does not block fixing the sender');
+  campaign("status, released_at, created_at|'done', datetime('now'), datetime('now')");
+  assert.equal((await patch()).status, 200, 'finished campaigns never block');
   campaign("status, released_at, created_at|'sending', NULL, datetime('now', '-20 minutes')");
   assert.equal((await patch()).status, 200, 'an ingest that crashed long ago does not block forever');
   campaign("status, approval_state, approval_decided_at|'queued', 'approved', datetime('now')");

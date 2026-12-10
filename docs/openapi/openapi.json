@@ -223,7 +223,7 @@
         ],
         "operationId": "updateNewsletter",
         "summary": "Update a newsletter's settings",
-        "description": "Send only the fields to change. `null` clears optional values such as `from_name`, `reply_to_address` and footers. While a campaign for this newsletter is being ingested (a few seconds after its email arrives) the update is refused with 409 `campaign_ingestion_in_progress` and a `Retry-After` header: retry shortly.",
+        "description": "Send only the fields to change. `null` clears optional values such as `from_name`, `reply_to_address` and footers. While a campaign for this newsletter is being ingested (a few seconds after its email arrives) every update is refused with 409 `campaign_ingestion_in_progress` and a `Retry-After` header: retry shortly. While a campaign is being delivered (it can take days for a large list), the settings that change the email itself are refused with 409 `campaign_sending_in_progress`: `from_address`, `from_name`, `footer_html`, `footer_text`, `footer_incoming`, `mail_merge_enabled`, `mail_merge_incoming`, `mail_merge_html`, `mail_merge_text` and `tracking_enabled`. All other settings can still be changed. See Conventions on the developers site.",
         "parameters": [
           {
             "$ref": "#/components/parameters/newsletterId"

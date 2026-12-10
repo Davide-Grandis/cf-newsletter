@@ -48,7 +48,7 @@ import {
 } from '../../../shared/settings';
 import { countSentSince, computeDemand, loadWarmupState, writeLog } from '../../../shared/db';
 import type { QueueMessage } from '../../../shared/types';
-import { INGESTION_CONFLICT, NEWSLETTER_BEING_INGESTED_SQL } from '../../../shared/ingestion';
+import { EMAIL_SETTING_FIELDS, INGESTION_CONFLICT, NEWSLETTER_BEING_INGESTED_SQL, NEWSLETTER_BEING_SENT_SQL, SENDING_CONFLICT } from '../../../shared/ingestion';
 
 export interface Env {
   UPDATER?: Service<Updater>;
@@ -1562,6 +1562,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
           binds.push(body.require_approval ? 1 : 0);
         }
         if (sets.length === 0) return Response.json({ error: 'no fields' }, { status: 400 });
+        const touchesEmail = EMAIL_SETTING_FIELDS.some((field) => field in body);
         // Capture the current address + enabled state before the update so we
         // can reconcile the Email Routing rule (move on rename, enable/disable
         // on toggle) afterwards.
@@ -1577,16 +1578,20 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         binds.push(nid);
         try {
           const res = await env.DB
-            .prepare(`UPDATE newsletters SET ${sets.join(', ')} WHERE id = ? AND NOT ${NEWSLETTER_BEING_INGESTED_SQL}`)
-            .bind(...binds, nid)
+            .prepare(`UPDATE newsletters SET ${sets.join(', ')} WHERE id = ? AND NOT ${NEWSLETTER_BEING_INGESTED_SQL}${touchesEmail ? ` AND NOT ${NEWSLETTER_BEING_SENT_SQL}` : ''}`)
+            .bind(...binds, nid, ...(touchesEmail ? [nid] : []))
             .run();
           if (!res.meta?.changes) {
             const exists = await env.DB.prepare('SELECT 1 AS x FROM newsletters WHERE id = ?').bind(nid).first();
             if (!exists) return Response.json({ error: 'not found' }, { status: 404 });
-            return Response.json(
-              { error: INGESTION_CONFLICT.message, code: INGESTION_CONFLICT.code },
-              { status: 409, headers: { 'retry-after': String(INGESTION_CONFLICT.retryAfterSeconds) } },
-            );
+            const ingesting = await env.DB.prepare(`SELECT ${NEWSLETTER_BEING_INGESTED_SQL} AS yes`).bind(nid).first<{ yes: number }>();
+            if (ingesting?.yes) {
+              return Response.json(
+                { error: INGESTION_CONFLICT.message, code: INGESTION_CONFLICT.code },
+                { status: 409, headers: { 'retry-after': String(INGESTION_CONFLICT.retryAfterSeconds) } },
+              );
+            }
+            return Response.json({ error: SENDING_CONFLICT.message, code: SENDING_CONFLICT.code }, { status: 409 });
           }
           if (approvalAudit) {
             await writeLog(env.DB, {

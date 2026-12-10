@@ -19,3 +19,27 @@ export const INGESTION_CONFLICT = {
   message: 'A campaign is being ingested for this newsletter. Try again in a minute.',
   retryAfterSeconds: 30,
 } as const;
+
+// Settings that change the emails themselves. They are read again each time a batch is sent, so
+// editing them while a campaign is being delivered would give its recipients different emails.
+// (reply-to is copied onto the campaign when it is ingested, so it is not in this list.)
+export const EMAIL_SETTING_FIELDS = [
+  'from_address', 'from_name',
+  'footer_html', 'footer_text', 'footer_incoming',
+  'mail_merge_enabled', 'mail_merge_incoming', 'mail_merge_html', 'mail_merge_text',
+  'tracking_enabled',
+] as const;
+
+/**
+ * True when the newsletter bound to `?` has a campaign released for delivery and not finished.
+ * A paused campaign (sending held after an account-level error) does not count, so the sender
+ * address that caused the pause can be fixed.
+ */
+export const NEWSLETTER_BEING_SENT_SQL =
+  "EXISTS (SELECT 1 FROM campaigns c WHERE c.newsletter_id = ? AND c.status = 'sending' AND c.released_at IS NOT NULL " +
+  "AND (c.delivery_state IS NULL OR c.delivery_state <> 'paused'))";
+
+export const SENDING_CONFLICT = {
+  code: 'campaign_sending_in_progress',
+  message: 'A campaign is being sent for this newsletter. Sender, footer, mail merge and tracking settings can be changed when it has finished.',
+} as const;
