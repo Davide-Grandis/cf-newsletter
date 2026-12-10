@@ -156,6 +156,21 @@ CREATE TABLE IF NOT EXISTS campaigns (
 CREATE INDEX IF NOT EXISTS idx_campaigns_newsletter ON campaigns(newsletter_id);
 CREATE INDEX IF NOT EXISTS idx_campaigns_approval ON campaigns(approval_state) WHERE approval_state IS NOT NULL;
 
+-- Campaign emails from an authenticated author that ingest refused (attachment
+-- limits, message size). The consumer's sweep tells the author why, once.
+CREATE TABLE IF NOT EXISTS ingest_rejections (
+  id                INTEGER PRIMARY KEY AUTOINCREMENT,
+  newsletter_id     TEXT NOT NULL REFERENCES newsletters(id) ON DELETE CASCADE,
+  sent_by           TEXT NOT NULL,
+  subject           TEXT NOT NULL,
+  reason            TEXT NOT NULL CHECK (reason IN ('attachments','too_large')),
+  detail            TEXT NOT NULL,
+  source_message_id TEXT,
+  created_at        TEXT NOT NULL DEFAULT (datetime('now')),
+  notified_at       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ingest_rejections_pending ON ingest_rejections(id) WHERE notified_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS attachments (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   campaign_id   TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,

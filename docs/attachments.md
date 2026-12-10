@@ -56,6 +56,8 @@ When a campaign email arrives at the **ingest worker**, attachments are parsed
 from the MIME message by PostalMime and then checked in `shared/attachments.ts →
 validateAttachments()`. **Any failure causes the inbound message to be rejected
 back to the author's mail server** (SMTP 5xx) and logged as `ingest.rejected`.
+The author also receives an "Email not accepted" message stating the reason (see
+`docs/campaign-workflow.md`); the same applies to the message size check in §2.6.
 
 The checks, in order:
 

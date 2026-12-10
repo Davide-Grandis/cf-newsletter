@@ -5,7 +5,7 @@
 // Queue messages only wake the sweep.
 
 import { expirePending, releaseApproved, sqlNow } from './approval';
-import { awaitingApprovalEmail, completedEmail, declinedEmail, startedEmail, type RenderedEmail } from './campaign-emails';
+import { awaitingApprovalEmail, completedEmail, declinedEmail, rejectedEmail, startedEmail, type RenderedEmail } from './campaign-emails';
 import { loadCampaignStats } from './campaign-stats';
 import { writeLog } from './db';
 import { classifySendError } from './dispatch';
@@ -121,7 +121,8 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
   const consoleUrl = (id: string) => (baseDomain ? `https://console.${baseDomain}/campaigns/${id}` : undefined);
 
   // One email; true when it is done with (sent, or failed for good).
-  async function deliver(kind: string, to: string, mail: (logoCid: string) => RenderedEmail, c: Row, since: string, headers?: Record<string, string>): Promise<'sent' | 'retry' | 'dropped'> {
+  async function deliver(kind: string, to: string, mail: (logoCid: string) => RenderedEmail, c: Pick<Row, 'id' | 'newsletter_id'> & { notCampaign?: boolean }, since: string, headers?: Record<string, string>): Promise<'sent' | 'retry' | 'dropped'> {
+    const campaignId = c.notCampaign ? undefined : c.id;
     if (!sender) return 'dropped';
     try {
       const logoPart = await getLogo();
@@ -133,7 +134,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
       });
       await deps.send(sender, to, raw);
       result.sent++;
-      await writeLog(db, { source: 'consumer', event: 'consumer.notice_sent', campaignId: c.id, newsletterId: c.newsletter_id, message: `Sent the "${kind}" email to the author ${to}`, detail: { kind, to } });
+      await writeLog(db, { source: 'consumer', event: 'consumer.notice_sent', campaignId, newsletterId: c.newsletter_id, message: `Sent the "${kind}" email to the author ${to}`, detail: { kind, to } });
       return 'sent';
     } catch (err) {
       const action = classifySendError(err, nowMs, nowMs);
@@ -141,7 +142,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
       const retryable = (action.kind === 'retry' || action.kind === 'pause') && !stale;
       result.failed++;
       await writeLog(db, {
-        level: 'warn', source: 'consumer', event: 'consumer.notify_failed', campaignId: c.id, newsletterId: c.newsletter_id,
+        level: 'warn', source: 'consumer', event: 'consumer.notify_failed', campaignId, newsletterId: c.newsletter_id,
         message: `Notification to ${to} failed${retryable ? ' - retrying' : ''}: ${(err as Error).message}`,
         detail: { to, code: (action as { code?: string }).code, error: (err as Error).message },
       });
@@ -158,7 +159,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
     return (res.meta?.changes ?? 0) > 0;
   }
   const unclaim = (id: string, column: string) => db.prepare(`UPDATE campaigns SET ${column} = NULL WHERE id = ?`).bind(id).run();
-  const threading = (c: Row): Record<string, string> => {
+  const threading = (c: Pick<Row, 'source_message_id'>): Record<string, string> => {
     const mid = (c.source_message_id ?? '').replace(/[<>\s]/g, '');
     return mid ? { 'In-Reply-To': `<${mid}>`, References: `<${mid}>` } : {};
   };
@@ -225,6 +226,21 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
       trackingOn: trackingEnabledGlobally(deps.env) && c.newsletter_tracking === 1,
     }), c, c.complete_notify_at!, threading(c));
     if (out === 'retry') await unclaim(c.id, 'complete_notified_at');
+  }
+
+  // 5. Emails ingest refused (attachment limits, message size): tell the author why, once.
+  const rejected = await db
+    .prepare(
+      'SELECT r.id, r.newsletter_id, n.name AS newsletter_name, r.sent_by, r.subject, r.reason, r.detail, r.source_message_id, r.created_at ' +
+        'FROM ingest_rejections r LEFT JOIN newsletters n ON n.id = r.newsletter_id WHERE r.notified_at IS NULL',
+    )
+    .all<{ id: number; newsletter_id: string; newsletter_name: string | null; sent_by: string; subject: string; reason: 'attachments' | 'too_large'; detail: string; source_message_id: string | null; created_at: string }>();
+  for (const r of rejected.results ?? []) {
+    const res = await db.prepare('UPDATE ingest_rejections SET notified_at = ? WHERE id = ? AND notified_at IS NULL').bind(nowSql, r.id).run();
+    if (!(res.meta?.changes ?? 0)) continue;
+    const out = await deliver('not accepted', r.sent_by.toLowerCase(), (logoCid) => rejectedEmail({ newsletterName: r.newsletter_name ?? 'Newsletter', subject: r.subject, logoCid, reason: r.reason, detail: r.detail }),
+      { id: `rejected-${r.id}`, newsletter_id: r.newsletter_id, notCampaign: true }, r.created_at, threading(r));
+    if (out === 'retry') await db.prepare('UPDATE ingest_rejections SET notified_at = NULL WHERE id = ?').bind(r.id).run();
   }
 
   // Wake again for the next pending expiry (finished campaigns not yet due and failed sends set their own wake above).

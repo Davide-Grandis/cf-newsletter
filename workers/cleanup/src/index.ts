@@ -37,4 +37,6 @@ async function runRetention(rawEnv: Env): Promise<void> {
     // ON DELETE CASCADE handles attachments + sends + events
     await env.DB.prepare('DELETE FROM campaigns WHERE id = ?').bind(c.id).run();
   }
+
+  await env.DB.prepare(`DELETE FROM ingest_rejections WHERE created_at < ${cutoff}`).run();
 }

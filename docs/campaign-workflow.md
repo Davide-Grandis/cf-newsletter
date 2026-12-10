@@ -16,6 +16,14 @@ console or branding logo:
   complaints, downloads, sends per day and, when tracking is on, unique opens and
   clicks and the top links. Bounces and engagement can still change afterwards.
 
+- **Email not accepted**, when the ingest worker refuses an email from an
+  authenticated author because of its attachments (count, file size, total size,
+  file type) or its overall size. It states the reason and what to change, and no
+  campaign is created. Emails from unknown or unauthenticated senders, or sent to
+  an unknown or disabled newsletter, are only rejected over SMTP: nobody is
+  emailed, so a forged sender address cannot be used to send mail to someone else.
+  The author's own mail server still returns its usual undeliverable notice.
+
 The estimate replays the dispatcher: today's remaining budget (the smaller of the
 warmup cap and the account quota, minus what was sent), then the warmup ramp each
 UTC day, with older campaigns served first. Pauses, retries, other campaigns and

@@ -132,6 +132,22 @@ test('approving releases the campaign, tells the author, sends it and later repo
   assert.equal(f.subjects('author@example.org').filter((s) => /^Campaign completed:/.test(s)).length, 1);
 });
 
+test('an email refused at ingest tells its author why, once, and creates no campaign', async () => {
+  const f = fixture();
+  f.sqlite.exec(`
+    INSERT INTO ingest_rejections (newsletter_id, sent_by, subject, reason, detail, source_message_id)
+    VALUES ('nl', 'Author@Example.org', 'Antarctica <42>', 'attachments', 'Too many attachments (31 > 30)', '<m9@example.org>')`);
+  await f.sweep();
+  await f.sweep();
+  assert.deepEqual(f.mails.map((m) => m.to), ['author@example.org']);
+  const mail = f.mails[0]!;
+  assert.match(mail.subject, /^Email not accepted: Antarctica <42>/);
+  assert.match(mail.raw, /Too many attachments \(31 &gt; 30\)|Too many attachments \(31 > 30\)/);
+  assert.match(mail.raw, /In-Reply-To: <m9@example\.org>/);
+  assert.ok(f.row('SELECT notified_at FROM ingest_rejections').notified_at);
+  assert.equal(f.row('SELECT COUNT(*) AS n FROM campaigns').n, 0);
+});
+
 test('only one decision wins, rejecting tells the author, and a rejected campaign cannot be approved', async () => {
   const f = fixture();
   f.addSubscribers(2);

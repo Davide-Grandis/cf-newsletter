@@ -153,6 +153,7 @@ export default {
         message: `Rejected: attachment validation failed — ${(e as Error).message}`,
         detail: { reason: 'attachment_rejected', error: (e as Error).message },
       });
+      await recordRejection(env, newsletterId, from, subject, 'attachments', (e as Error).message, parsed.messageId);
       message.setReject(`Attachment rejected: ${(e as Error).message}`);
       return;
     }
@@ -179,6 +180,11 @@ export default {
         message: `Rejected: message too large (~${estimate} bytes; limit ${env.MAX_RAW_BYTES})`,
         detail: { reason: 'message_too_large', estimate, limit: Number(env.MAX_RAW_BYTES), linkMode },
       });
+      await recordRejection(
+        env, newsletterId, from, subject, 'too_large',
+        `The message is about ${(estimate / 1048576).toFixed(1)} MiB; the limit is ${(Number(env.MAX_RAW_BYTES) / 1048576).toFixed(1)} MiB.`,
+        parsed.messageId,
+      );
       message.setReject(
         `Message too large: estimated ${estimate} bytes exceeds the ${env.MAX_RAW_BYTES}-byte limit. ` +
           'Reduce the content or attachment size and resend.',
@@ -298,6 +304,28 @@ export default {
     });
   },
 };
+
+// Remember a refused email from an authenticated author so the consumer's sweep
+// can tell them why. Best effort: the SMTP rejection must go out regardless.
+async function recordRejection(
+  env: { DB: D1Database; QUEUE: Queue<QueueMessage> },
+  newsletterId: string,
+  from: string,
+  subject: string,
+  reason: 'attachments' | 'too_large',
+  detail: string,
+  messageId: string | undefined,
+): Promise<void> {
+  try {
+    await env.DB
+      .prepare('INSERT INTO ingest_rejections (newsletter_id, sent_by, subject, reason, detail, source_message_id) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(newsletterId, from, subject, reason, detail, messageId ?? null)
+      .run();
+    await requestSweep(env.QUEUE);
+  } catch (err) {
+    console.error('Could not record the rejected email', err);
+  }
+}
 
 async function streamToArrayBuffer(stream: ReadableStream<Uint8Array>): Promise<ArrayBuffer> {
   const reader = stream.getReader();

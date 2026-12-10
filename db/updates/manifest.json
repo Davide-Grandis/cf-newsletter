@@ -100,5 +100,11 @@
     "file": "0017_api_client_unique_name.sql",
     "description": "API token names are unique",
     "checkSql": "SELECT COUNT(*) AS present FROM sqlite_master WHERE type = 'index' AND name = 'idx_api_clients_name'"
+  },
+  {
+    "id": "0018_ingest_rejections",
+    "file": "0018_ingest_rejections.sql",
+    "description": "Remember campaign emails rejected at ingest so their author can be told why",
+    "checkSql": "SELECT COUNT(*) AS present FROM sqlite_master WHERE type = 'table' AND name = 'ingest_rejections'"
   }
 ]

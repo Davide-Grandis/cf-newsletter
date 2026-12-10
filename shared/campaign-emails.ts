@@ -1,5 +1,6 @@
 // Emails about a campaign's life cycle, sent to its author (awaiting approval,
-// started, completed, declined). Nothing is sent when a campaign expires.
+// started, completed, declined) and about an email ingest refused (not
+// accepted). Nothing is sent when a campaign expires.
 // Email-safe markup: tables, inline styles, no external images (the logo is an
 // inline attachment referenced by cid). Everything dynamic is escaped.
 
@@ -227,6 +228,28 @@ export function declinedEmail(i: CampaignInfo & { decidedBy?: string | null; not
     subject, text,
     html: layout({ subject, preheader: 'The campaign was not sent.', accent: RED, logoCid: i.logoCid,
       badge: { label: 'DECLINED', bg: '#fee2e2', fg: '#991b1b' }, title: 'Your campaign was declined', body, footer: NO_REPLY }),
+  };
+}
+
+const REJECTION_ADVICE = {
+  attachments: 'Reduce the number or size of the attachments, remove file types that are not allowed (or put the files in a ZIP archive), then send the email again.',
+  too_large: 'Reduce the size of the content, for example the inline images, then send the email again.',
+} as const;
+
+export function rejectedEmail(i: Omit<CampaignInfo, 'consoleUrl'> & { reason: keyof typeof REJECTION_ADVICE; detail: string }): RenderedEmail {
+  const subject = `Email not accepted: ${i.subject}`;
+  const advice = REJECTION_ADVICE[i.reason];
+  const body =
+    para(`Your email ${strong(i.subject)} for ${strong(i.newsletterName)} was not accepted. No campaign was created and nothing was sent to subscribers.`) +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px"><tr><td class="box" style="padding:12px 14px;background:#f8fafc;border-left:4px solid ${RED};font-size:14px;color:#334155">${esc(i.detail)}</td></tr></table>` +
+    para(esc(advice));
+  const text =
+    `Your email "${i.subject}" for ${i.newsletterName} was not accepted. No campaign was created and nothing was sent to subscribers.\n\n` +
+    `Reason: ${i.detail}\n\n${advice}\n\n${NO_REPLY}\n`;
+  return {
+    subject, text,
+    html: layout({ subject, preheader: 'No campaign was created.', accent: RED, logoCid: i.logoCid,
+      badge: { label: 'NOT ACCEPTED', bg: '#fee2e2', fg: '#991b1b' }, title: 'Your email was not accepted', body, footer: NO_REPLY }),
   };
 }
 
