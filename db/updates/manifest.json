@@ -112,5 +112,11 @@
     "file": "0019_internal_newsletters.sql",
     "description": "Internal newsletters: audience expanded from mailing lists at ingestion",
     "checkSql": "SELECT CASE WHEN (SELECT COUNT(*) FROM pragma_table_info('newsletters') WHERE name IN ('is_internal','directory_synced_at')) = 2 AND (SELECT COUNT(*) FROM pragma_table_info('subscribers') WHERE name IN ('source','directory_synced_at')) = 2 AND (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'newsletter_directory_lists') = 1 THEN 1 ELSE 0 END AS present"
+  },
+  {
+    "id": "0020_google_connection",
+    "file": "0020_google_connection.sql",
+    "description": "Google account connection used by internal newsletters to read mailing lists",
+    "checkSql": "SELECT CASE WHEN (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('google_connection','google_oauth_state')) = 2 THEN 1 ELSE 0 END AS present"
   }
 ]

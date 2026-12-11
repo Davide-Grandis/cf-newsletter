@@ -48,6 +48,15 @@ import {
 } from '../../../shared/settings';
 import { countSentSince, computeDemand, loadWarmupState, writeLog } from '../../../shared/db';
 import {
+  GoogleAuthError,
+  completeConnection,
+  buildAuthUrl as buildGoogleAuthUrl,
+  consumeOAuthState,
+  createOAuthState,
+  deleteConnection,
+  getConnectionInfo,
+} from '../../../shared/google-oauth';
+import {
   DirectoryError,
   applyDirectoryMembers,
   directoryConfigured,
@@ -619,6 +628,47 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
     } catch (error) {
       return Response.json({ error: error instanceof Error ? error.message : 'Update operation failed.' }, { status: 400, headers: { 'cache-control': 'no-store' } });
     }
+  }
+  // Google account used by internal newsletters to read mailing lists (one per installation).
+  // Connecting is a browser round trip, so these are plain GET navigations under Access.
+  if (p.startsWith('/api/integrations/google/')) {
+    if (!isSuper) return forbidden();
+    const back = (next: string, flag: string) => Response.redirect(`${url.origin}${next}${next.includes('?') ? '&' : '?'}${flag}`, 302);
+    const safeNext = (raw: string | null) => (raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/newsletters');
+    const redirectUri = `${url.origin}/api/integrations/google/callback`;
+    if (p === '/api/integrations/google/connect' && m === 'GET') {
+      try {
+        const state = await createOAuthState(env.DB, email, safeNext(url.searchParams.get('next')));
+        return Response.redirect(buildGoogleAuthUrl(env, redirectUri, state), 302);
+      } catch (err) {
+        return Response.json({ error: err instanceof GoogleAuthError ? err.message : 'Could not start the Google connection.' }, { status: 503 });
+      }
+    }
+    if (p === '/api/integrations/google/callback' && m === 'GET') {
+      const consumed = await consumeOAuthState(env.DB, url.searchParams.get('state') ?? '');
+      const next = safeNext(consumed?.next ?? null);
+      if (url.searchParams.get('error')) return back(next, 'google=denied');
+      if (!consumed || consumed.email !== email) return back(next, 'google=invalid_state');
+      const code = url.searchParams.get('code');
+      if (!code) return back(next, 'google=missing_code');
+      try {
+        await completeConnection(env, env.DB, email, code, redirectUri);
+        await writeLog(env.DB, { source: 'admin', event: 'admin.google_connected', message: `Google account connected by ${email}`, detail: { by: email } });
+        return back(next, 'google=connected');
+      } catch (err) {
+        await writeLog(env.DB, { level: 'warn', source: 'admin', event: 'admin.google_connect_failed', message: `Google connection by ${email} failed: ${(err as Error).message}`, detail: { by: email } });
+        return back(next, `google=${err instanceof GoogleAuthError && err.code === 'provider' && /permission/.test(err.message) ? 'missing_scope' : 'failed'}`);
+      }
+    }
+    if (p === '/api/integrations/google/disconnect' && m === 'POST') {
+      if (req.headers.get('origin') !== url.origin || req.headers.get('x-requested-with') !== 'XMLHttpRequest') {
+        return Response.json({ error: 'This change must originate from the console.' }, { status: 403 });
+      }
+      await deleteConnection(env.DB);
+      await writeLog(env.DB, { level: 'warn', source: 'admin', event: 'admin.google_disconnected', message: `Google account disconnected by ${email}`, detail: { by: email } });
+      return Response.json({ ok: true });
+    }
+    return Response.json({ error: 'Not found.' }, { status: 404 });
   }
   // Per-admin capability: super_admins and edit-admins may mutate; read-only
   // admins may only view. Capability is global to the admin (applies to all
@@ -1864,6 +1914,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         return Response.json({
           provider: 'google',
           configured: directoryConfigured(env),
+          connection: await getConnectionInfo(env.DB),
           lists: await listDirectoryLists(env.DB, nid),
           synced_at: row.directory_synced_at,
           active_members: members?.n ?? 0,
@@ -1891,7 +1942,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         try {
           const lists = await listDirectoryLists(env.DB, nid);
           if (!lists.length) throw new DirectoryError('Add at least one mailing list first.', 'no_lists');
-          const { members, perList } = await expandLists(googleProviderFromEnv(env), lists);
+          const { members, perList } = await expandLists(googleProviderFromEnv(env.DB, env), lists);
           if (rest === '/directory/test') {
             return Response.json({ ok: true, members: members.length, per_list: perList, sample: members.slice(0, 10).map((x) => x.email) });
           }

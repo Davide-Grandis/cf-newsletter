@@ -12,6 +12,7 @@ import {
   type DirectoryProvider,
 } from '../shared/directory';
 import { createPendingSends } from '../shared/dispatch';
+import { GoogleAuthError, GOOGLE_SCOPES, completeConnection, consumeOAuthState, createOAuthState, getAccessToken, getConnectionInfo } from '../shared/google-oauth';
 
 const schema = readFileSync(resolve(process.env.PRODUCT_ROOT ?? 'product', 'db/schema.sql'), 'utf8');
 
@@ -97,7 +98,6 @@ test('Google provider expands nested groups, skips non-users, names members', as
   const fakeFetch = (async (input: string | URL | Request) => {
     const url = String(input);
     calls.push(url);
-    if (url.startsWith('https://oauth2.googleapis.com/token')) return json({ access_token: 'tok' });
     if (url.includes('groups:lookup')) return json({ name: `groups/${new URL(url).searchParams.get('groupKey.id')!.split('@')[0]}` });
     if (url.includes('groups/all/memberships')) {
       return json({ memberships: [
@@ -115,20 +115,74 @@ test('Google provider expands nested groups, skips non-users, names members', as
     if (url.includes('admin/directory/v1/users')) return json({ users: [{ primaryEmail: 'amy@corp.test', name: { givenName: 'Amy', familyName: 'Lee' } }] });
     throw new Error(`unexpected ${url}`);
   }) as typeof fetch;
-  const p = new GoogleDirectoryProvider({ clientId: 'id', clientSecret: 's', refreshToken: 'r' }, fakeFetch);
+  const p = new GoogleDirectoryProvider(async () => 'tok', fakeFetch);
   const members = await p.expand('all@corp.test');
   assert.deepEqual(members, [
     { email: 'amy@corp.test', firstName: 'Amy', lastName: 'Lee' },
     { email: 'bob@corp.test', firstName: undefined, lastName: undefined },
   ]);
-  assert.equal(calls.filter((u) => u.includes('oauth2')).length, 1);
+  assert.ok(calls.every((u) => !u.includes('oauth2')));
 });
 
-test('Google provider reports unreadable lists and bad credentials', async () => {
-  const denied = (async (input: string | URL | Request) => String(input).includes('oauth2')
-    ? new Response(JSON.stringify({ access_token: 't' }))
-    : new Response(JSON.stringify({ error: { message: 'Permission denied' } }), { status: 403 })) as typeof fetch;
-  await assert.rejects(new GoogleDirectoryProvider({ clientId: 'i', clientSecret: 's', refreshToken: 'r' }, denied).expand('x@corp.test'), /Cannot read the mailing list/);
-  const badAuth = (async () => new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 })) as typeof fetch;
-  await assert.rejects(new GoogleDirectoryProvider({ clientId: 'i', clientSecret: 's', refreshToken: 'r' }, badAuth).expand('x@corp.test'), /rejected the stored credentials/);
+test('Google provider reports unreadable lists', async () => {
+  const denied = (async () => new Response(JSON.stringify({ error: { message: 'Permission denied' } }), { status: 403 })) as typeof fetch;
+  await assert.rejects(new GoogleDirectoryProvider(async () => 'tok', denied).expand('x@corp.test'), /Cannot read the mailing list/);
+});
+
+const secrets = { GOOGLE_CLIENT_ID: 'cid', GOOGLE_CLIENT_SECRET: 'sec', GOOGLE_TOKEN_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))) };
+
+async function withFetch<T>(handler: (body: URLSearchParams) => Response, run: (calls: URLSearchParams[]) => Promise<T>): Promise<T> {
+  const original = globalThis.fetch;
+  const calls: URLSearchParams[] = [];
+  globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+    const body = new URLSearchParams(String(init?.body));
+    calls.push(body);
+    return handler(body);
+  }) as typeof fetch;
+  try { return await run(calls); } finally { globalThis.fetch = original; }
+}
+
+const tokenJson = (extra: object, status = 200) => new Response(JSON.stringify(extra), { status });
+
+test('connect: state is single use, tokens are stored encrypted, access token is cached then refreshed', async () => {
+  const { sqlite, db } = fixture();
+  const state = await createOAuthState(db, 'me@corp.test', '/newsletters/nl');
+  assert.deepEqual(await consumeOAuthState(db, state), { email: 'me@corp.test', next: '/newsletters/nl' });
+  assert.equal(await consumeOAuthState(db, state), null);
+
+  await withFetch(
+    (b) => b.get('grant_type') === 'authorization_code'
+      ? tokenJson({ access_token: 'acc1', refresh_token: 'ref1', expires_in: 3600, scope: GOOGLE_SCOPES.join(' ') })
+      : tokenJson({ access_token: 'acc2', expires_in: 3600 }),
+    async (calls) => {
+      await completeConnection(secrets, db, 'me@corp.test', 'code', 'https://console/cb');
+      const row = sqlite.prepare('SELECT refresh_token, access_token FROM google_connection').get() as { refresh_token: string; access_token: string };
+      assert.ok(!row.refresh_token.includes('ref1') && !row.access_token.includes('acc1'));
+      assert.deepEqual(await getConnectionInfo(db).then((c) => [c!.connected_by, c!.status]), ['me@corp.test', 'active']);
+      assert.equal(await getAccessToken(secrets, db), 'acc1');
+      assert.equal(calls.length, 1);
+      sqlite.exec('UPDATE google_connection SET access_token_expires_at = 0');
+      assert.equal(await getAccessToken(secrets, db), 'acc2');
+      assert.equal(calls[1]!.get('refresh_token'), 'ref1');
+    },
+  );
+});
+
+test('connect: refused without the groups permission; revoked tokens mark the connection expired', async () => {
+  const { db } = fixture();
+  await withFetch(() => tokenJson({ access_token: 'a', refresh_token: 'r', expires_in: 3600, scope: GOOGLE_SCOPES[1] }), async () => {
+    await assert.rejects(completeConnection(secrets, db, 'me@corp.test', 'code', 'https://console/cb'), /permission to read Google Groups/);
+  });
+  assert.equal(await getConnectionInfo(db), null);
+  await assert.rejects(getAccessToken(secrets, db), (e: unknown) => e instanceof GoogleAuthError && e.code === 'not_connected');
+  await assert.rejects(getAccessToken({}, db), (e: unknown) => e instanceof GoogleAuthError && e.code === 'not_configured');
+
+  await withFetch(() => tokenJson({ access_token: 'a', refresh_token: 'r', expires_in: 0, scope: GOOGLE_SCOPES.join(' ') }), async () => {
+    await completeConnection(secrets, db, 'me@corp.test', 'code', 'https://console/cb');
+  });
+  await withFetch(() => tokenJson({ error: 'invalid_grant' }, 400), async () => {
+    await assert.rejects(getAccessToken(secrets, db), (e: unknown) => e instanceof GoogleAuthError && e.code === 'expired');
+  });
+  assert.equal((await getConnectionInfo(db))!.status, 'expired');
+  await assert.rejects(getAccessToken(secrets, db), (e: unknown) => e instanceof GoogleAuthError && e.code === 'expired');
 });

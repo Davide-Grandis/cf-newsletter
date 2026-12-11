@@ -3,9 +3,11 @@
 // synced into the `subscribers` table (source 'directory'), so sends, tracking,
 // bounces and mail merge work exactly as for an external newsletter.
 //
-// Credentials are Worker secrets, never settings. The Google provider uses a
-// refresh token obtained once through a normal OAuth consent by a regular user
-// (no administrator needed when the tenant lets that user see group members).
+// The Google provider reads groups as the account connected in the console
+// ("Connect Google account", see shared/google-oauth.ts): a regular user is
+// enough when the tenant lets that user see the groups' members.
+
+import { GoogleAuthError, getAccessToken, isGoogleOAuthConfigured, type GoogleOAuthSecrets } from './google-oauth';
 
 export interface DirectoryMember {
   email: string;
@@ -18,12 +20,8 @@ export interface DirectoryProvider {
   expand(listAddress: string): Promise<DirectoryMember[]>;
 }
 
-/** Secrets of the Google provider. All three must be set. */
-export interface DirectorySecrets {
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
-  GOOGLE_REFRESH_TOKEN?: string;
-}
+/** Secrets of the Google provider: see shared/google-oauth.ts. */
+export type DirectorySecrets = GoogleOAuthSecrets;
 
 export class DirectoryError extends Error {
   constructor(message: string, readonly code: 'not_configured' | 'no_lists' | 'empty' | 'provider' = 'provider') {
@@ -31,12 +29,6 @@ export class DirectoryError extends Error {
   }
 }
 
-export const GOOGLE_SCOPES = [
-  'https://www.googleapis.com/auth/cloud-identity.groups.readonly',
-  'https://www.googleapis.com/auth/admin.directory.user.readonly',
-];
-
-const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const IDENTITY_API = 'https://cloudidentity.googleapis.com/v1';
 const DIRECTORY_USERS_URL = 'https://admin.googleapis.com/admin/directory/v1/users';
 const MAX_NESTING = 6;
@@ -49,21 +41,17 @@ export function normalizeListAddress(value: string): string | null {
   return v.length <= 254 && EMAIL_RE.test(v) ? v : null;
 }
 
-export function directoryConfigured(env: DirectorySecrets): boolean {
-  return !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN);
-}
+export const directoryConfigured = isGoogleOAuthConfigured;
 
-export function googleProviderFromEnv(env: DirectorySecrets, fetchFn: typeof fetch = fetch): DirectoryProvider {
-  if (!directoryConfigured(env)) {
-    throw new DirectoryError(
-      'Google Workspace access is not configured: set the GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN secrets.',
-      'not_configured',
-    );
-  }
-  return new GoogleDirectoryProvider(
-    { clientId: env.GOOGLE_CLIENT_ID!, clientSecret: env.GOOGLE_CLIENT_SECRET!, refreshToken: env.GOOGLE_REFRESH_TOKEN! },
-    fetchFn,
-  );
+export function googleProviderFromEnv(db: D1Database, env: DirectorySecrets, fetchFn: typeof fetch = fetch): DirectoryProvider {
+  return new GoogleDirectoryProvider(async () => {
+    try {
+      return await getAccessToken(env, db);
+    } catch (err) {
+      if (err instanceof GoogleAuthError) throw new DirectoryError(err.message, err.code === 'provider' ? 'provider' : 'not_configured');
+      throw err;
+    }
+  }, fetchFn);
 }
 
 interface Membership {
@@ -76,27 +64,12 @@ export class GoogleDirectoryProvider implements DirectoryProvider {
   private names?: Map<string, { first?: string; last?: string }>;
 
   constructor(
-    private readonly creds: { clientId: string; clientSecret: string; refreshToken: string },
+    private readonly getToken: () => Promise<string>,
     private readonly fetchFn: typeof fetch = fetch,
   ) {}
 
   private async token(): Promise<string> {
-    if (this.accessToken) return this.accessToken;
-    const res = await this.fetchFn(TOKEN_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: this.creds.clientId,
-        client_secret: this.creds.clientSecret,
-        refresh_token: this.creds.refreshToken,
-      }),
-    });
-    const body = (await res.json().catch(() => ({}))) as { access_token?: string; error?: string; error_description?: string };
-    if (!res.ok || !body.access_token) {
-      throw new DirectoryError(`Google rejected the stored credentials (${body.error_description ?? body.error ?? res.status}). Obtain a new refresh token.`);
-    }
-    return (this.accessToken = body.access_token);
+    return (this.accessToken ??= await this.getToken());
   }
 
   private async get<T>(url: string): Promise<T> {
@@ -263,5 +236,5 @@ export async function refreshInternalAudience(
 ): Promise<SyncResult | null> {
   const row = await db.prepare('SELECT is_internal FROM newsletters WHERE id = ?').bind(newsletterId).first<{ is_internal: number }>();
   if (!row?.is_internal) return null;
-  return syncInternalSubscribers(db, newsletterId, provider ?? googleProviderFromEnv(env));
+  return syncInternalSubscribers(db, newsletterId, provider ?? googleProviderFromEnv(db, env));
 }

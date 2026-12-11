@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
+import { useIdentity } from '../auth';
 import Subscribers from './Subscribers';
 import { fmtDate } from '../utils/date';
 
 type Directory = {
   provider: string;
   configured: boolean;
+  connection: { connected_by: string; status: 'active' | 'expired'; connected_at: string } | null;
   lists: string[];
   synced_at: string | null;
   active_members: number;
@@ -20,7 +22,25 @@ export default function DirectoryLists({ newsletterId, canEdit }: { newsletterId
   const [result, setResult] = useState<Expansion | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const isSuper = useIdentity().data?.role === 'super_admin';
+  const flag = new URLSearchParams(window.location.search).get('google');
+  const flagText: Record<string, string> = {
+    connected: 'Google account connected.',
+    denied: 'The Google consent was cancelled.',
+    missing_scope: 'The permission to read Google Groups was not granted. Connect again and keep every permission ticked.',
+    invalid_state: 'The connection attempt expired. Try again.',
+    missing_code: 'Google did not return an authorization code. Try again.',
+    failed: 'Google rejected the connection. Check the console log for details.',
+  };
+  const disconnect = useMutation({
+    mutationFn: () => api('/api/integrations/google/disconnect', { method: 'POST' }),
+    onSuccess: refreshAll,
+    onError: (e) => setError((e as Error).message),
+  });
+  const connectUrl = `/api/integrations/google/connect?next=${encodeURIComponent(window.location.pathname)}`;
+
   const dir = useQuery({ queryKey: ['directory', newsletterId], queryFn: () => api<Directory>(base) });
+  function refreshAll() { refresh(); }
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['directory', newsletterId] });
     qc.invalidateQueries({ queryKey: ['subs', newsletterId] });
@@ -57,10 +77,38 @@ export default function DirectoryLists({ newsletterId, canEdit }: { newsletterId
           The recipients of this internal newsletter are the members of these Google Groups (nested groups included),
           expanded when an email is received.
         </p>
+        {flag && flagText[flag] && (
+          <div className={`text-xs ${flag === 'connected' ? 'text-green-700 dark:text-green-400' : 'text-red-600'}`}>{flagText[flag]}</div>
+        )}
         {d && !d.configured && (
           <div className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-900/30 dark:text-amber-300">
-            Google Workspace access is not configured. Set the GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REFRESH_TOKEN
-            secrets on the admin, ingest and consumer Workers. Emails to this newsletter are refused until then.
+            Google access is not configured. Set the GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_TOKEN_KEY secrets
+            on the admin, ingest and consumer Workers. Emails to this newsletter are refused until then.
+          </div>
+        )}
+        {d?.configured && (
+          <div className="flex flex-wrap items-center gap-2 rounded border border-slate-200 p-2 text-xs dark:border-slate-800">
+            {d.connection?.status === 'active' ? (
+              <span>Reading groups as <strong>{d.connection.connected_by}</strong> (connected {fmtDate(d.connection.connected_at)}).</span>
+            ) : (
+              <span className="text-amber-700 dark:text-amber-400">
+                {d.connection ? 'The Google connection expired or was revoked.' : 'No Google account is connected.'} Emails to this newsletter are refused until it is {d.connection ? 'reconnected' : 'connected'}.
+              </span>
+            )}
+            {isSuper ? (
+              <>
+                <a href={connectUrl} className="rounded border border-slate-300 px-2 py-0.5 dark:border-slate-600">
+                  {d.connection ? 'Reconnect' : 'Connect Google account'}
+                </a>
+                {d.connection && (
+                  <button disabled={disconnect.isPending} onClick={() => disconnect.mutate()} className="text-red-600 hover:underline disabled:opacity-50">
+                    Disconnect
+                  </button>
+                )}
+              </>
+            ) : (
+              !d.connection || d.connection.status !== 'active' ? <span>Ask a super admin to connect it.</span> : null
+            )}
           </div>
         )}
         <ul className="divide-y divide-slate-200 rounded border border-slate-200 text-sm dark:divide-slate-800 dark:border-slate-800">

@@ -66,6 +66,29 @@ CREATE TABLE IF NOT EXISTS authors (
   PRIMARY KEY (newsletter_id, email)
 );
 
+-- The Google account whose access internal newsletters use to read mailing
+-- lists (one per installation). Tokens are AES-GCM encrypted with the
+-- GOOGLE_TOKEN_KEY secret (shared/google-oauth.ts).
+CREATE TABLE IF NOT EXISTS google_connection (
+  id                      INTEGER PRIMARY KEY CHECK (id = 1),
+  connected_by            TEXT NOT NULL,
+  refresh_token           TEXT NOT NULL,
+  access_token            TEXT,
+  access_token_expires_at INTEGER,
+  scopes                  TEXT NOT NULL DEFAULT '',
+  status                  TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired')),
+  connected_at            TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at              TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Short-lived CSRF state of the "Connect Google account" flow.
+CREATE TABLE IF NOT EXISTS google_oauth_state (
+  state      TEXT PRIMARY KEY,
+  email      TEXT NOT NULL,
+  next       TEXT,
+  created_at INTEGER NOT NULL
+);
+
 -- Mailing lists (group addresses) an internal newsletter expands into its audience.
 CREATE TABLE IF NOT EXISTS newsletter_directory_lists (
   newsletter_id TEXT NOT NULL REFERENCES newsletters(id) ON DELETE CASCADE,
