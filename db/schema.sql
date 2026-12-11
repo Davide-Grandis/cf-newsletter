@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS newsletters (
   -- confirmation before sending (also enforced for every newsletter by the
   -- global CAMPAIGN_APPROVAL_REQUIRED setting).
   require_approval INTEGER NOT NULL DEFAULT 0 CHECK (require_approval IN (0,1)),
+  -- Internal newsletter: no subscriber list, no public signup and no footer.
+  -- The audience is the expansion of the mailing lists in
+  -- newsletter_directory_lists, synced into `subscribers` (source 'directory')
+  -- at ingestion. Once set to 1 it is permanent.
+  is_internal     INTEGER NOT NULL DEFAULT 0 CHECK (is_internal IN (0,1)),
+  directory_synced_at TEXT,
   enabled         INTEGER NOT NULL DEFAULT 1,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -58,6 +64,15 @@ CREATE TABLE IF NOT EXISTS authors (
   name          TEXT,
   created_at    TEXT NOT NULL DEFAULT (datetime('now')),
   PRIMARY KEY (newsletter_id, email)
+);
+
+-- Mailing lists (group addresses) an internal newsletter expands into its audience.
+CREATE TABLE IF NOT EXISTS newsletter_directory_lists (
+  newsletter_id TEXT NOT NULL REFERENCES newsletters(id) ON DELETE CASCADE,
+  address       TEXT NOT NULL COLLATE NOCASE,
+  provider      TEXT NOT NULL DEFAULT 'google' CHECK (provider IN ('google')),
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (newsletter_id, address)
 );
 
 CREATE TABLE IF NOT EXISTS subscribers (
@@ -93,6 +108,11 @@ CREATE TABLE IF NOT EXISTS subscribers (
   -- Double opt-in token, separate from `token` (the unsubscribe token). Set
   -- while a public signup is pending (verified=0); cleared on confirmation.
   confirm_token   TEXT,
+  -- 'directory' rows belong to an internal newsletter and are maintained by the
+  -- mailing-list sync (shared/directory.ts); 'local' rows are managed by hand or
+  -- by public signup.
+  source          TEXT NOT NULL DEFAULT 'local' CHECK (source IN ('local','directory')),
+  directory_synced_at TEXT,
   UNIQUE (newsletter_id, email)
 );
 CREATE INDEX IF NOT EXISTS idx_subscribers_status ON subscribers(status);

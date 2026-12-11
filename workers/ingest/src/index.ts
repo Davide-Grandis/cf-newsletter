@@ -14,11 +14,12 @@ import { createPendingSends, requestDispatch } from '../../../shared/dispatch';
 import { approvalExpiry, requestSweep, sqlNow } from '../../../shared/approval';
 import { approvalRequired, loadSettings } from '../../../shared/settings';
 import { verifyAuthorAuthentication } from '../../../shared/sender-auth';
+import { DirectoryError, refreshInternalAudience, type DirectorySecrets } from '../../../shared/directory';
 import type { QueueMessage } from '../../../shared/types';
 
 const DISPATCH_START_DELAY_S = 30;
 
-export interface Env {
+export interface Env extends DirectorySecrets {
   DB: D1Database;
   ARCHIVE: R2Bucket;
   QUEUE: Queue<QueueMessage>;
@@ -189,6 +190,34 @@ export default {
         `Message too large: estimated ${estimate} bytes exceeds the ${env.MAX_RAW_BYTES}-byte limit. ` +
           'Reduce the content or attachment size and resend.',
       );
+      return;
+    }
+
+    // Internal newsletter: the audience is the expansion of its mailing lists,
+    // computed now. If it cannot be (credentials, list not readable, empty), the
+    // email is refused rather than sent to a stale or wrong audience.
+    try {
+      const synced = await refreshInternalAudience(env.DB, env, newsletterId);
+      if (synced) {
+        await writeLog(env.DB, {
+          source: 'ingest',
+          event: 'ingest.directory_synced',
+          newsletterId,
+          message: `Mailing lists expanded: ${synced.members} member(s), ${synced.deactivated} no longer in the lists`,
+          detail: synced,
+        });
+      }
+    } catch (err) {
+      const reason = err instanceof DirectoryError ? err.message : `Could not expand the mailing lists: ${(err as Error).message}`;
+      await writeLog(env.DB, {
+        level: 'error',
+        source: 'ingest',
+        event: 'ingest.rejected',
+        newsletterId,
+        message: `Rejected: ${reason}`,
+        detail: { reason: 'directory_unavailable', error: reason },
+      });
+      message.setReject(`Mailing lists could not be expanded, nothing was sent: ${reason}`.slice(0, 480));
       return;
     }
 

@@ -98,6 +98,9 @@ export interface Newsletter {
   allow_public_signup?: 0 | 1;
   // Campaign workflow: approval before a campaign is started.
   require_approval?: 0 | 1;
+  // Internal newsletter: audience comes from mailing lists; permanent once set.
+  is_internal?: 0 | 1;
+  directory_synced_at?: string | null;
   enabled: 0 | 1;
   created_at: string;
   subscriber_count?: number;

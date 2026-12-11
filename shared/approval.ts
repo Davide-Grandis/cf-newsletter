@@ -83,13 +83,14 @@ export async function expirePending(db: D1Database, now = Date.now()): Promise<A
  * serve them. Idempotent: re-running after a partial failure counts the rows
  * that exist. Returns the campaigns released and how many have recipients.
  */
-export async function releaseApproved(db: D1Database): Promise<{ released: Array<{ id: string; newsletterId: string; recipients: number; approvedBy: string | null }>; withRecipients: number }> {
+export async function releaseApproved(db: D1Database, beforeRelease?: (newsletterId: string) => Promise<void>): Promise<{ released: Array<{ id: string; newsletterId: string; recipients: number; approvedBy: string | null }>; withRecipients: number }> {
   const { results } = await db
     .prepare("SELECT id, newsletter_id, approval_decided_by FROM campaigns WHERE approval_state = 'approved' ORDER BY approval_decided_at, id")
     .all<{ id: string; newsletter_id: string; approval_decided_by: string | null }>();
   const released: Array<{ id: string; newsletterId: string; recipients: number; approvedBy: string | null }> = [];
   let withRecipients = 0;
   for (const c of results ?? []) {
+    await beforeRelease?.(c.newsletter_id);
     await createPendingSends(db, c.id, c.newsletter_id);
     const total = (await db.prepare('SELECT COUNT(*) AS n FROM sends WHERE campaign_id = ?').bind(c.id).first<{ n: number }>())?.n ?? 0;
     const res = await db

@@ -5,6 +5,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { api, Newsletter } from '../api';
 import { useIdentity, canEditNewsletter } from '../auth';
 import Subscribers from './Subscribers';
+import DirectoryLists from './DirectoryLists';
 import Authors from './Authors';
 import NewsletterAdmins from './NewsletterAdmins';
 import { LocalPartInput, localPart } from './Newsletters';
@@ -12,7 +13,7 @@ import { MailMergeEditor, type MailMergeUpdate } from '../components/MailMergeEd
 import { TrackingEditor } from '../components/TrackingEditor';
 import { hasUnsubscribePlaceholder, renderFooterHtml, renderFooterText } from '../../../shared/footer';
 
-type Tab = 'subscribers' | 'authors' | 'admins' | 'mail-merge' | 'footer' | 'signup' | 'tracking';
+type Tab = 'subscribers' | 'authors' | 'admins' | 'mail-merge' | 'footer' | 'signup' | 'tracking' | 'settings';
 
 export default function NewsletterDetail() {
   const { id = '' } = useParams();
@@ -52,7 +53,7 @@ export default function NewsletterDetail() {
     mutationFn: (
       body: Partial<
         Pick<Newsletter, 'name' | 'inbound_address' | 'from_address' | 'from_name' | 'reply_to_address' | 'footer_html' | 'footer_text' | 'slug'>
-      > & Partial<MailMergeUpdate> & { enabled?: boolean; allow_public_signup?: boolean; reply_to_author?: boolean; tracking_enabled?: boolean; footer_incoming?: boolean; require_approval?: boolean },
+      > & Partial<MailMergeUpdate> & { enabled?: boolean; allow_public_signup?: boolean; reply_to_author?: boolean; tracking_enabled?: boolean; footer_incoming?: boolean; require_approval?: boolean; is_internal?: boolean },
     ) => api<{ routing_warning?: string }>(`/api/newsletters/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     onSuccess: async (res) => {
       setWarn(res.routing_warning ?? null);
@@ -93,6 +94,7 @@ export default function NewsletterDetail() {
   if (detail.error) return <div className="text-sm text-red-600">{(detail.error as Error).message}</div>;
   if (!detail.data) return null;
   const n = detail.data;
+  const isInternal = n.is_internal === 1;
   const campaignCount = n.campaign_count;
   const deleteDisabled = typeof campaignCount !== 'number' || campaignCount > 0 || deleteNewsletter.isPending;
   const deleteTooltip = typeof campaignCount !== 'number'
@@ -194,23 +196,30 @@ export default function NewsletterDetail() {
             Authors {typeof n.author_count === 'number' ? `(${n.author_count})` : ''}
           </TabButton>
           <TabButton active={tab === 'subscribers'} onClick={() => setTab('subscribers')}>
-            Subscribers {typeof n.subscriber_count === 'number' ? `(${n.subscriber_count})` : ''}
+            {isInternal ? 'Lists' : 'Subscribers'} {typeof n.subscriber_count === 'number' ? `(${n.subscriber_count})` : ''}
           </TabButton>
           <TabButton active={tab === 'mail-merge'} onClick={() => setTab('mail-merge')}>
             Mail Merge
           </TabButton>
-          <TabButton active={tab === 'footer'} onClick={() => setTab('footer')}>
-            Footer
-          </TabButton>
-          <TabButton active={tab === 'signup'} onClick={() => setTab('signup')}>
-            Signup
-          </TabButton>
+          {!isInternal && (
+            <>
+              <TabButton active={tab === 'footer'} onClick={() => setTab('footer')}>
+                Footer
+              </TabButton>
+              <TabButton active={tab === 'signup'} onClick={() => setTab('signup')}>
+                Signup
+              </TabButton>
+            </>
+          )}
           <TabButton active={tab === 'tracking'} onClick={() => { setTab('tracking'); qc.invalidateQueries({ queryKey: ['me'] }); }}>
             Tracking
           </TabButton>
+          <TabButton active={tab === 'settings'} onClick={() => setTab('settings')}>
+            Settings
+          </TabButton>
         </div>
         {tab === 'subscribers' ? (
-          <Subscribers newsletterId={id} canEdit={canEdit} />
+          isInternal ? <DirectoryLists newsletterId={id} canEdit={canEdit} /> : <Subscribers newsletterId={id} canEdit={canEdit} />
         ) : tab === 'authors' ? (
           <Authors
             newsletterId={id}
@@ -224,7 +233,9 @@ export default function NewsletterDetail() {
           />
         ) : tab === 'mail-merge' ? (
           <MailMergeEditor n={n} canEdit={canEdit} onSave={saveMailMerge} saving={patch.isPending} />
-        ) : tab === 'footer' ? (
+        ) : tab === 'settings' ? (
+          <InternalToggle n={n} canEdit={canEdit} saving={patch.isPending} onConvert={() => patch.mutateAsync({ is_internal: true })} />
+        ) : tab === 'footer' && !isInternal ? (
           <FooterEditor
             n={n}
             canEdit={canEdit}
@@ -233,7 +244,7 @@ export default function NewsletterDetail() {
             defaultHtml={me.data?.default_footer_html ?? ''}
             defaultText={me.data?.default_footer_text ?? ''}
           />
-        ) : tab === 'signup' ? (
+        ) : tab === 'signup' && !isInternal ? (
           <SignupEditor
             n={n}
             canEdit={canEdit}
@@ -254,6 +265,53 @@ export default function NewsletterDetail() {
           <NewsletterAdmins newsletterId={id} canManage={canEdit} />
         )}
       </div>
+    </div>
+  );
+}
+
+function InternalToggle({ n, canEdit, saving, onConvert }: { n: Newsletter; canEdit: boolean; saving: boolean; onConvert: () => Promise<unknown> }) {
+  const internal = n.is_internal === 1;
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const signupOn = n.allow_public_signup === 1;
+  return (
+    <div className="space-y-3 max-w-2xl">
+      <div className="flex items-start gap-3 rounded border border-slate-200 p-4 dark:border-slate-700">
+        <input
+          id="internal-toggle"
+          type="checkbox"
+          className="mt-1"
+          checked={internal}
+          disabled={!canEdit || internal || saving || signupOn}
+          onChange={() => { setError(null); setConfirm(true); }}
+        />
+        <label htmlFor="internal-toggle" className="text-sm">
+          <span className="font-medium">Internal newsletter</span>
+          <span className="block text-slate-500 dark:text-slate-400">
+            The audience is not a subscriber list: it is the members of one or more internal mailing lists (Google Groups),
+            expanded each time an email is received. No footer or unsubscribe link is added and there is no public signup.
+            Addresses, authors, admins, mail merge and tracking work as usual.
+          </span>
+          {internal && <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">This newsletter is internal. This cannot be undone.</span>}
+          {!internal && signupOn && <span className="mt-1 block text-xs text-amber-700 dark:text-amber-400">Turn off public signup (Signup tab) first.</span>}
+        </label>
+      </div>
+      {error && <div className="text-sm text-red-600">{error}</div>}
+      {confirm && (
+        <ConfirmDialog
+          open={confirm}
+          title="Make this newsletter internal?"
+          message="This cannot be undone. The Subscribers, Footer and Signup tabs are replaced by the mailing lists. Existing subscribers are ignored and are replaced by the list members at the next email."
+          confirmLabel="Make internal"
+          cancelLabel="Cancel"
+          danger
+          busy={saving}
+          onConfirm={async () => {
+            try { await onConvert(); setConfirm(false); } catch (e) { setError((e as Error).message); setConfirm(false); }
+          }}
+          onCancel={() => setConfirm(false)}
+        />
+      )}
     </div>
   );
 }

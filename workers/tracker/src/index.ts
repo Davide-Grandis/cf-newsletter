@@ -169,6 +169,7 @@ interface NewsletterRow {
   from_address: string | null;
   from_name: string | null;
   allow_public_signup: number;
+  is_internal: number;
   tracking_enabled: number;
   enabled: number;
 }
@@ -180,11 +181,11 @@ async function findSignupNewsletter(env: Env, slug: string): Promise<NewsletterR
   if (!slug) return null;
   const row = await env.DB
     .prepare(
-      'SELECT id, name, from_address, from_name, allow_public_signup, tracking_enabled, enabled FROM newsletters WHERE slug = ?',
+      'SELECT id, name, from_address, from_name, allow_public_signup, is_internal, tracking_enabled, enabled FROM newsletters WHERE slug = ?',
     )
     .bind(slug)
     .first<NewsletterRow>();
-  if (!row || row.allow_public_signup !== 1 || row.enabled !== 1) return null;
+  if (!row || row.allow_public_signup !== 1 || row.is_internal === 1 || row.enabled !== 1) return null;
   return row;
 }
 

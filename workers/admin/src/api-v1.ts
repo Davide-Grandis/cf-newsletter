@@ -404,6 +404,10 @@ async function subscriberBy(db: D1Database, nid: string, by: { email: string } |
 async function runNative(route: Extract<V1Route, { kind: 'native' }>, req: Request, db: D1Database): Promise<Response> {
   const { nid, arg } = route;
   const ok = (body: unknown, status = 200) => Response.json(body, { status });
+  if (['subscriber_create', 'subscriber_put_email', 'subscriber_bulk', 'subscriber_delete_email'].includes(route.name)) {
+    const internal = await db.prepare('SELECT is_internal FROM newsletters WHERE id = ?').bind(nid).first<{ is_internal: number }>();
+    if (internal?.is_internal === 1) return v1Error(409, null, 'The subscribers of an internal newsletter come from its mailing lists and cannot be edited.');
+  }
   switch (route.name) {
     case 'subscriber_get_email': {
       const row = await subscriberBy(db, nid, { email: arg! });

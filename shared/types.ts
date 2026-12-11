@@ -42,6 +42,8 @@ export interface CampaignRow {
   mail_merge_html: string | null;
   mail_merge_text: string | null;
   newsletter_tracking_enabled: number | null;
+  // Internal newsletters send no footer and no unsubscribe headers.
+  newsletter_is_internal: number | null;
 }
 
 export interface AttachmentRow {

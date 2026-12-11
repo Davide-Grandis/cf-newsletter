@@ -57,9 +57,10 @@ import {
 import { fetchAccountSendingQuota } from '../../../shared/quota';
 import { isSweepMessage, scheduleSweep, sweepReceived } from '../../../shared/approval';
 import { runSweep } from '../../../shared/notifications';
+import { refreshInternalAudience, type DirectorySecrets } from '../../../shared/directory';
 import { defaultSender, loadSettings, resolveTrackingBaseUrl, trackingEnabledGlobally } from '../../../shared/settings';
 
-export interface Env {
+export interface Env extends DirectorySecrets {
   DB: D1Database;
   ARCHIVE: R2Bucket;
   SEND_EMAIL: SendEmail;
@@ -150,7 +151,20 @@ export default {
     // Notifications and approvals: released campaigns are then dispatched.
     try {
       const swept = await runSweep({
-        db: env.DB, env, assets: env.ASSETS_R2, send: (from, to, raw) => env.SEND_EMAIL.send(new EmailMessage(from, to, raw)),
+        db: env.DB, env, assets: env.ASSETS_R2,
+        // An internal newsletter's audience is expanded again when its approved campaign is released. If the
+        // directory cannot be read now, the snapshot taken at ingestion is used.
+        refreshAudience: async (newsletterId) => {
+          try {
+            await refreshInternalAudience(env.DB, env, newsletterId);
+          } catch (err) {
+            await writeLog(env.DB, {
+              level: 'warn', source: 'consumer', event: 'consumer.directory_refresh_failed', newsletterId,
+              message: `Could not refresh the internal audience, using the last synced members: ${(err as Error).message}`,
+            });
+          }
+        },
+        send: (from, to, raw) => env.SEND_EMAIL.send(new EmailMessage(from, to, raw)),
       });
       if (swept.releasedWithRecipients > 0) runDispatch = true;
       if (swept.nextWakeMs !== null) await scheduleSweep(env, swept.nextWakeMs);
@@ -322,7 +336,8 @@ async function sendBatch(env: Env, cache: Map<string, CampaignEntry>, campaignId
       // text, so HTML-preferring clients don't show an empty message.
       const sourceHtml = campaign.html?.trim() ? campaign.html : textToHtml(campaign.text ?? '');
       let body = { html: sourceHtml, text: campaign.text ?? '' };
-      const footerIncoming = campaign.footer_incoming === 1;
+      const isInternal = campaign.newsletter_is_internal === 1;
+      const footerIncoming = campaign.footer_incoming === 1 && !isInternal;
       if (mergeIncoming) body = applyMailMerge(campaign, vars, body.html, body.text);
       if (footerIncoming) body.html = prepareIncomingFooterHtml(body.html);
       let html = await renderRecipientHtml(env, { ...campaign, html: body.html }, allAtts, r.subscriber_id, consents.has(r.subscriber_id));
@@ -341,7 +356,9 @@ async function sendBatch(env: Env, cache: Map<string, CampaignEntry>, campaignId
         newsletter_name: campaign.newsletter_name ?? '',
         email: r.email,
       };
-      if (footerIncoming) {
+      if (isInternal) {
+        // Internal newsletters have no footer and no unsubscribe link.
+      } else if (footerIncoming) {
         html = renderIncomingFooterHtml(html, footerVars);
         text = renderIncomingFooterText(text, footerVars);
       } else {
@@ -364,8 +381,10 @@ async function sendBatch(env: Env, cache: Map<string, CampaignEntry>, campaignId
         html,
         attachments: parts,
         headers: {
-          'List-Unsubscribe': `<${unsubUrl}>, <mailto:${mailtoUnsubscribeAddress(r.subscriber_id, r.token, env.BASE_DOMAIN)}>`,
-          'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          ...(isInternal ? {} : {
+            'List-Unsubscribe': `<${unsubUrl}>, <mailto:${mailtoUnsubscribeAddress(r.subscriber_id, r.token, env.BASE_DOMAIN)}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          }),
           'List-Id': formatListId(campaign.newsletter_name, campaign.newsletter_id, env.BASE_DOMAIN),
           'X-Campaign-ID': campaignId,
         },

@@ -25,6 +25,8 @@ export interface NotifyDeps {
   send(from: string, to: string, raw: string): Promise<unknown>;
   /** The branding bucket; absent when the worker has no binding for it. */
   assets?: R2Bucket;
+  /** Refresh an audience that is computed rather than stored (internal newsletters) just before an approved campaign is released. */
+  refreshAudience?(newsletterId: string): Promise<void>;
   now?: Date;
 }
 
@@ -96,7 +98,7 @@ export async function runSweep(deps: NotifyDeps): Promise<SweepResult> {
   for (const c of expired) {
     await writeLog(db, { level: 'warn', source: 'consumer', event: 'consumer.approval_expired', campaignId: c.id, newsletterId: c.newsletterId, message: 'Campaign expired: it was not approved in time and will not be sent' });
   }
-  const rel = await releaseApproved(db);
+  const rel = await releaseApproved(db, deps.refreshAudience);
   result.released = rel.released.length;
   result.releasedWithRecipients = rel.withRecipients;
   for (const c of rel.released) {

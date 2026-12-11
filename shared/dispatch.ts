@@ -76,9 +76,10 @@ export async function createPendingSends(db: D1Database, campaignId: string, new
       "INSERT INTO sends (campaign_id, subscriber_id, status) " +
         "SELECT ?, id, 'pending' FROM subscribers " +
         "WHERE newsletter_id = ? AND status = 'active' AND confirm_token IS NULL " +
+        "AND (source = 'directory' OR NOT COALESCE((SELECT is_internal FROM newsletters WHERE id = ?), 0)) " +
         'ON CONFLICT(campaign_id, subscriber_id) DO NOTHING',
     )
-    .bind(campaignId, newsletterId)
+    .bind(campaignId, newsletterId, newsletterId)
     .run();
   return res.meta?.changes ?? 0;
 }

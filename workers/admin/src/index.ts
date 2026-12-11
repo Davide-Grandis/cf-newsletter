@@ -47,10 +47,22 @@ import {
   isSettingKey,
 } from '../../../shared/settings';
 import { countSentSince, computeDemand, loadWarmupState, writeLog } from '../../../shared/db';
+import {
+  DirectoryError,
+  applyDirectoryMembers,
+  directoryConfigured,
+  expandLists,
+  googleProviderFromEnv,
+  listDirectoryLists,
+  normalizeListAddress,
+  type DirectorySecrets,
+} from '../../../shared/directory';
 import type { QueueMessage } from '../../../shared/types';
 import { EMAIL_SETTING_FIELDS, INGESTION_CONFLICT, NEWSLETTER_BEING_INGESTED_SQL, NEWSLETTER_BEING_SENT_SQL, SENDING_CONFLICT } from '../../../shared/ingestion';
 
-export interface Env {
+const DIRECTORY_MAX_LISTS = 20;
+
+export interface Env extends DirectorySecrets {
   UPDATER?: Service<Updater>;
   DB: D1Database;
   ASSETS: Fetcher;
@@ -1083,9 +1095,9 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
     const [page, counts, filteredCount] = await Promise.all([
       env.DB
         .prepare(
-          `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.slug, n.allow_public_signup, n.require_approval, n.enabled, n.created_at, ` +
-            `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id) AS subscriber_count, ` +
-            `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND s.status='active') AS active_count, ` +
+          `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.slug, n.allow_public_signup, n.require_approval, n.is_internal, n.enabled, n.created_at, ` +
+            `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND (n.is_internal = 0 OR s.source = 'directory')) AS subscriber_count, ` +
+            `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND (n.is_internal = 0 OR s.source = 'directory') AND s.status='active') AS active_count, ` +
             `(SELECT COUNT(*) FROM authors a WHERE a.newsletter_id = n.id) AS author_count ` +
             `FROM newsletters n ${where} ORDER BY ${sortColumn} ${sortDirection}, n.id ASC LIMIT ? OFFSET ?`,
         )
@@ -1222,6 +1234,15 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
     // the single choke point — individual sub-routes below assume edit access.
     if (m !== 'GET' && !canEditNl(nid)) return forbidden();
 
+    // An internal newsletter's subscribers are maintained by the mailing-list sync: they can be
+    // viewed and exported, never edited, imported or added by hand.
+    const internalNl = rest.startsWith('/subscribers')
+      ? (await env.DB.prepare('SELECT is_internal FROM newsletters WHERE id = ?').bind(nid).first<{ is_internal: number }>())?.is_internal === 1
+      : false;
+    if (internalNl && m !== 'GET') {
+      return Response.json({ error: 'The subscribers of an internal newsletter come from its mailing lists and cannot be edited.' }, { status: 409 });
+    }
+
     // Newsletter admins are managed by people in the console, never by API tokens.
     if (principal && (rest === '/admins' || rest.startsWith('/admins/'))) return Response.json({ error: 'not found' }, { status: 404 });
 
@@ -1343,9 +1364,9 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         const row = await env.DB
           .prepare(
             `SELECT n.id, n.name, n.inbound_address, n.from_address, n.from_name, n.reply_to_address, n.reply_to_author, n.footer_html, n.footer_text, n.footer_incoming, ` +
-              `n.mail_merge_enabled, n.mail_merge_incoming, n.mail_merge_html, n.mail_merge_text, n.slug, n.allow_public_signup, n.tracking_enabled, n.require_approval, n.enabled, n.created_at, ` +
-              `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id) AS subscriber_count, ` +
-              `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND s.status='active') AS active_count, ` +
+              `n.mail_merge_enabled, n.mail_merge_incoming, n.mail_merge_html, n.mail_merge_text, n.slug, n.allow_public_signup, n.tracking_enabled, n.require_approval, n.is_internal, n.directory_synced_at, n.enabled, n.created_at, ` +
+              `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND (n.is_internal = 0 OR s.source = 'directory')) AS subscriber_count, ` +
+              `(SELECT COUNT(*) FROM subscribers s WHERE s.newsletter_id = n.id AND (n.is_internal = 0 OR s.source = 'directory') AND s.status='active') AS active_count, ` +
               `(SELECT COUNT(*) FROM authors a WHERE a.newsletter_id = n.id) AS author_count, ` +
               `(SELECT COUNT(*) FROM campaigns c WHERE c.newsletter_id = n.id) AS campaign_count ` +
               `FROM newsletters n WHERE n.id = ?`,
@@ -1375,6 +1396,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
           require_approval?: unknown;
           tracking_enabled?: unknown;
           footer_incoming?: unknown;
+          is_internal?: unknown;
         }>();
         const sets: string[] = [];
         const binds: unknown[] = [];
@@ -1521,7 +1543,31 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
           sets.push('footer_incoming = ?');
           binds.push(body.footer_incoming ? 1 : 0);
         }
-        if (typeof body.allow_public_signup === 'boolean') {
+        let becameInternal = false;
+        // Irreversible: only from the console, never through an API token.
+        if (principal && 'is_internal' in body) return forbidden();
+        if ('is_internal' in body || body.allow_public_signup === true) {
+          const cur = await env.DB.prepare('SELECT is_internal, allow_public_signup FROM newsletters WHERE id = ?').bind(nid).first<{ is_internal: number; allow_public_signup: number }>();
+          if (!cur) return Response.json({ error: 'not found' }, { status: 404 });
+          if (body.allow_public_signup === true && (cur.is_internal === 1 || body.is_internal === true)) {
+            return Response.json({ error: 'An internal newsletter has no public signup.' }, { status: 409 });
+          }
+          if ('is_internal' in body) {
+            if (typeof body.is_internal !== 'boolean') return Response.json({ error: 'is_internal must be a boolean' }, { status: 400 });
+            if (!body.is_internal && cur.is_internal === 1) {
+              return Response.json({ error: 'An internal newsletter cannot be turned back into an external one.' }, { status: 409 });
+            }
+            if (body.is_internal && cur.is_internal !== 1) {
+              if (cur.allow_public_signup === 1 && body.allow_public_signup !== false) {
+                return Response.json({ error: 'Turn off public signup before making the newsletter internal.' }, { status: 409 });
+              }
+              sets.push('is_internal = ?', 'allow_public_signup = ?');
+              binds.push(1, 0);
+              becameInternal = true;
+            }
+          }
+        }
+        if (typeof body.allow_public_signup === 'boolean' && !becameInternal) {
           sets.push('allow_public_signup = ?');
           binds.push(body.allow_public_signup ? 1 : 0);
         }
@@ -1592,6 +1638,13 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
               );
             }
             return Response.json({ error: SENDING_CONFLICT.message, code: SENDING_CONFLICT.code }, { status: 409 });
+          }
+          if (becameInternal) {
+            await writeLog(env.DB, {
+              level: 'warn', source: 'admin', event: 'admin.newsletter_made_internal', newsletterId: nid,
+              message: `Newsletter made internal by ${email}; this cannot be undone`,
+              detail: { by: email },
+            });
           }
           if (approvalAudit) {
             await writeLog(env.DB, {
@@ -1793,6 +1846,60 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
       return Response.json({ ok: true, added, duplicated });
     }
 
+    // ---- mailing lists of an internal newsletter ----
+    if (rest === '/directory' || rest.startsWith('/directory/')) {
+      const row = await env.DB.prepare('SELECT is_internal, directory_synced_at FROM newsletters WHERE id = ?').bind(nid).first<{ is_internal: number; directory_synced_at: string | null }>();
+      if (!row) return Response.json({ error: 'not found' }, { status: 404 });
+      if (row.is_internal !== 1) return Response.json({ error: 'This is not an internal newsletter.' }, { status: 409 });
+      if (rest === '/directory' && m === 'GET') {
+        const members = await env.DB
+          .prepare("SELECT COUNT(*) AS n FROM subscribers WHERE newsletter_id = ? AND source = 'directory' AND status = 'active'")
+          .bind(nid)
+          .first<{ n: number }>();
+        return Response.json({
+          provider: 'google',
+          configured: directoryConfigured(env),
+          lists: await listDirectoryLists(env.DB, nid),
+          synced_at: row.directory_synced_at,
+          active_members: members?.n ?? 0,
+        });
+      }
+      if (rest === '/directory/lists' && m === 'POST') {
+        const body = await req.json<{ address?: unknown }>().catch(() => ({} as { address?: unknown }));
+        const address = typeof body.address === 'string' ? normalizeListAddress(body.address) : null;
+        if (!address) return Response.json({ error: 'A valid mailing list address is required.' }, { status: 400 });
+        const count = (await env.DB.prepare('SELECT COUNT(*) AS n FROM newsletter_directory_lists WHERE newsletter_id = ?').bind(nid).first<{ n: number }>())?.n ?? 0;
+        if (count >= DIRECTORY_MAX_LISTS) return Response.json({ error: `At most ${DIRECTORY_MAX_LISTS} mailing lists are allowed.` }, { status: 409 });
+        await env.DB.prepare('INSERT INTO newsletter_directory_lists (newsletter_id, address) VALUES (?, ?) ON CONFLICT(newsletter_id, address) DO NOTHING').bind(nid, address).run();
+        await writeLog(env.DB, { source: 'admin', event: 'admin.directory_list_added', newsletterId: nid, message: `Mailing list ${address} added by ${email}`, detail: { by: email, address } });
+        return Response.json({ ok: true, address });
+      }
+      if (rest === '/directory/lists' && m === 'DELETE') {
+        const address = normalizeListAddress(url.searchParams.get('address') ?? '');
+        if (!address) return Response.json({ error: 'address required' }, { status: 400 });
+        await env.DB.prepare('DELETE FROM newsletter_directory_lists WHERE newsletter_id = ? AND address = ?').bind(nid, address).run();
+        await writeLog(env.DB, { source: 'admin', event: 'admin.directory_list_removed', newsletterId: nid, message: `Mailing list ${address} removed by ${email}`, detail: { by: email, address } });
+        return Response.json({ ok: true });
+      }
+      // Expand the lists now. `test` only reports; `sync` also updates the subscribers.
+      if ((rest === '/directory/test' || rest === '/directory/sync') && m === 'POST') {
+        try {
+          const lists = await listDirectoryLists(env.DB, nid);
+          if (!lists.length) throw new DirectoryError('Add at least one mailing list first.', 'no_lists');
+          const { members, perList } = await expandLists(googleProviderFromEnv(env), lists);
+          if (rest === '/directory/test') {
+            return Response.json({ ok: true, members: members.length, per_list: perList, sample: members.slice(0, 10).map((x) => x.email) });
+          }
+          const synced = await applyDirectoryMembers(env.DB, nid, members);
+          await writeLog(env.DB, { source: 'admin', event: 'admin.directory_synced', newsletterId: nid, message: `Mailing lists synced by ${email}: ${synced.members} member(s)`, detail: { by: email, ...synced } });
+          return Response.json({ ok: true, ...synced, per_list: perList });
+        } catch (err) {
+          if (err instanceof DirectoryError) return Response.json({ error: err.message, code: err.code }, { status: err.code === 'provider' ? 502 : 409 });
+          throw err;
+        }
+      }
+    }
+
     // ---- subscribers (scoped to newsletter) ----
     if (rest === '/subscribers') {
       if (m === 'GET') {
@@ -1805,7 +1912,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         const sortColRaw = url.searchParams.get('sort_key') ?? 'email';
         const sortCol = VALID_SORT_COLS.has(sortColRaw) ? sortColRaw : 'email';
         const sortDir = url.searchParams.get('sort_dir') === 'desc' ? 'DESC' : 'ASC';
-        const where: string[] = ['newsletter_id = ?'];
+        const where: string[] = ['newsletter_id = ?', ...(internalNl ? ["source = 'directory'"] : [])];
         const binds: unknown[] = [nid];
         if (status) {
           where.push('status = ?');
@@ -1875,7 +1982,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
       const status = url.searchParams.get('status');
       const verifiedParam = url.searchParams.get('verified');
       const q = url.searchParams.get('q');
-      const where: string[] = ['newsletter_id = ?'];
+      const where: string[] = ['newsletter_id = ?', ...(internalNl ? ["source = 'directory'"] : [])];
       const binds: unknown[] = [nid];
       if (status) {
         where.push('status = ?');
