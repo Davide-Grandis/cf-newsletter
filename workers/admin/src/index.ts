@@ -1608,6 +1608,8 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
               return Response.json({ error: 'An internal newsletter cannot be turned back into an external one.' }, { status: 409 });
             }
             if (body.is_internal && cur.is_internal !== 1) {
+              const campaigns = await env.DB.prepare('SELECT COUNT(*) AS n FROM campaigns WHERE newsletter_id = ?').bind(nid).first<{ n: number }>();
+              if (campaigns?.n) return Response.json({ error: 'A newsletter that has already sent campaigns cannot be made internal.' }, { status: 409 });
               if (cur.allow_public_signup === 1 && body.allow_public_signup !== false) {
                 return Response.json({ error: 'Turn off public signup before making the newsletter internal.' }, { status: 409 });
               }

@@ -214,9 +214,11 @@ export default function NewsletterDetail() {
           <TabButton active={tab === 'tracking'} onClick={() => { setTab('tracking'); qc.invalidateQueries({ queryKey: ['me'] }); }}>
             Tracking
           </TabButton>
-          <TabButton active={tab === 'settings'} onClick={() => setTab('settings')}>
-            Settings
-          </TabButton>
+          {campaignCount === 0 && (
+            <TabButton active={tab === 'settings'} onClick={() => setTab('settings')}>
+              Settings
+            </TabButton>
+          )}
         </div>
         {tab === 'subscribers' ? (
           isInternal ? <DirectoryLists newsletterId={id} canEdit={canEdit} /> : <Subscribers newsletterId={id} canEdit={canEdit} />
@@ -233,7 +235,7 @@ export default function NewsletterDetail() {
           />
         ) : tab === 'mail-merge' ? (
           <MailMergeEditor n={n} canEdit={canEdit} onSave={saveMailMerge} saving={patch.isPending} />
-        ) : tab === 'settings' ? (
+        ) : tab === 'settings' && campaignCount === 0 ? (
           <InternalToggle n={n} canEdit={canEdit} saving={patch.isPending} onConvert={() => patch.mutateAsync({ is_internal: true })} />
         ) : tab === 'footer' && !isInternal ? (
           <FooterEditor
