@@ -1563,6 +1563,11 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
               }
               sets.push('is_internal = ?', 'allow_public_signup = ?');
               binds.push(1, 0);
+              // Internal recipients have implicit consent, so tracking starts on (when allowed globally); it can still be turned off.
+              if (!('tracking_enabled' in body) && trackingEnabledGlobally(env)) {
+                sets.push('tracking_enabled = ?');
+                binds.push(1);
+              }
               becameInternal = true;
             }
           }

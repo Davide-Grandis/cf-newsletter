@@ -301,7 +301,7 @@ function InternalToggle({ n, canEdit, saving, onConvert }: { n: Newsletter; canE
         <ConfirmDialog
           open={confirm}
           title="Make this newsletter internal?"
-          message="This cannot be undone. The Subscribers, Footer and Signup tabs are replaced by the mailing lists. Existing subscribers are ignored and are replaced by the list members at the next email."
+          message="This cannot be undone. The Subscribers, Footer and Signup tabs are replaced by the mailing lists. Existing subscribers are ignored and are replaced by the list members at the next email. Open and click tracking is turned on (if enabled globally); you can turn it off in the Tracking tab."
           confirmLabel="Make internal"
           cancelLabel="Cancel"
           danger
