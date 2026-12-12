@@ -186,3 +186,35 @@ test('connect: refused without the groups permission; revoked tokens mark the co
   assert.equal((await getConnectionInfo(db))!.status, 'expired');
   await assert.rejects(getAccessToken(secrets, db), (e: unknown) => e instanceof GoogleAuthError && e.code === 'expired');
 });
+
+test('service account: signed RS256 assertion, token cached, preferred over OAuth', async () => {
+  const { getServiceAccountToken, signAssertion } = await import('../shared/google-service-account');
+  const { directoryAuth } = await import('../shared/directory');
+  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey('pkcs8', pair.privateKey));
+  const pem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8)).replace(/(.{64})/g, '$1\n')}\n-----END PRIVATE KEY-----\n`;
+  const key = { client_email: 'reader@proj.iam.gserviceaccount.com', private_key: pem, private_key_id: 'kid1' };
+
+  const jwt = await signAssertion(key, 1_700_000_000_000);
+  const [h, c, sig] = jwt.split('.');
+  const dec = (v: string) => Uint8Array.from(atob(v.replace(/-/g, '+').replace(/_/g, '/')), (x) => x.charCodeAt(0));
+  const claims = JSON.parse(new TextDecoder().decode(dec(c!)));
+  assert.deepEqual([JSON.parse(new TextDecoder().decode(dec(h!))).kid, claims.iss, claims.aud, claims.exp - claims.iat], ['kid1', key.client_email, 'https://oauth2.googleapis.com/token', 3600]);
+  assert.match(claims.scope, /cloud-identity\.groups\.readonly/);
+  assert.equal(claims.sub, undefined);
+  assert.ok(await crypto.subtle.verify('RSASSA-PKCS1-v1_5', pair.publicKey, dec(sig!), new TextEncoder().encode(`${h}.${c}`)));
+
+  let calls = 0;
+  const fakeFetch = (async (_u: unknown, init?: RequestInit) => {
+    calls++;
+    assert.equal(new URLSearchParams(String(init?.body)).get('grant_type'), 'urn:ietf:params:oauth:grant-type:jwt-bearer');
+    return new Response(JSON.stringify({ access_token: 'sa-token', expires_in: 3600 }));
+  }) as typeof fetch;
+  assert.equal(await getServiceAccountToken(key, fakeFetch), 'sa-token');
+  assert.equal(await getServiceAccountToken(key, fakeFetch), 'sa-token');
+  assert.equal(calls, 1);
+
+  assert.deepEqual(directoryAuth({ ...secrets, GOOGLE_SA_KEY: JSON.stringify(key) }), { mode: 'service_account', account: key.client_email });
+  assert.deepEqual(directoryAuth(secrets), { mode: 'oauth' });
+  assert.equal(directoryAuth({ GOOGLE_SA_KEY: 'not json' }), null);
+});

@@ -59,6 +59,7 @@ import {
 import {
   DirectoryError,
   applyDirectoryMembers,
+  directoryAuth,
   directoryConfigured,
   expandLists,
   googleProviderFromEnv,
@@ -1916,6 +1917,7 @@ async function handleApi(req: Request, rawEnv: Env, url: URL, principal?: ApiPri
         return Response.json({
           provider: 'google',
           configured: directoryConfigured(env),
+          auth: directoryAuth(env),
           connection: await getConnectionInfo(env.DB),
           lists: await listDirectoryLists(env.DB, nid),
           synced_at: row.directory_synced_at,

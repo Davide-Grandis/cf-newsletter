@@ -3,11 +3,13 @@
 // synced into the `subscribers` table (source 'directory'), so sends, tracking,
 // bounces and mail merge work exactly as for an external newsletter.
 //
-// The Google provider reads groups as the account connected in the console
-// ("Connect Google account", see shared/google-oauth.ts): a regular user is
-// enough when the tenant lets that user see the groups' members.
+// The Google provider reads groups either as a service account holding the
+// Workspace "Groups Reader" admin role (GOOGLE_SA_KEY, preferred; see
+// shared/google-service-account.ts) or as the account connected in the console
+// ("Connect Google account", see shared/google-oauth.ts).
 
 import { GoogleAuthError, getAccessToken, isGoogleOAuthConfigured, type GoogleOAuthSecrets } from './google-oauth';
+import { getServiceAccountToken, parseServiceAccountKey } from './google-service-account';
 
 export interface DirectoryMember {
   email: string;
@@ -20,8 +22,10 @@ export interface DirectoryProvider {
   expand(listAddress: string): Promise<DirectoryMember[]>;
 }
 
-/** Secrets of the Google provider: see shared/google-oauth.ts. */
-export type DirectorySecrets = GoogleOAuthSecrets;
+/** Secrets of the Google provider: a service-account key, or the OAuth client of shared/google-oauth.ts. */
+export interface DirectorySecrets extends GoogleOAuthSecrets {
+  GOOGLE_SA_KEY?: string;
+}
 
 export class DirectoryError extends Error {
   constructor(message: string, readonly code: 'not_configured' | 'no_lists' | 'empty' | 'provider' = 'provider') {
@@ -41,10 +45,26 @@ export function normalizeListAddress(value: string): string | null {
   return v.length <= 254 && EMAIL_RE.test(v) ? v : null;
 }
 
-export const directoryConfigured = isGoogleOAuthConfigured;
+/** How the Google provider authenticates: the service account wins when its key is set. */
+export function directoryAuth(env: DirectorySecrets): { mode: 'service_account'; account: string } | { mode: 'oauth' } | null {
+  const key = parseServiceAccountKey(env.GOOGLE_SA_KEY);
+  if (key) return { mode: 'service_account', account: key.client_email };
+  return isGoogleOAuthConfigured(env) ? { mode: 'oauth' } : null;
+}
+
+export const directoryConfigured = (env: DirectorySecrets): boolean => directoryAuth(env) !== null;
 
 export function googleProviderFromEnv(db: D1Database, env: DirectorySecrets, fetchFn: typeof fetch = fetch): DirectoryProvider {
+  const key = parseServiceAccountKey(env.GOOGLE_SA_KEY);
+  if (env.GOOGLE_SA_KEY && !key) throw new DirectoryError('The GOOGLE_SA_KEY secret is not a valid service-account JSON key.', 'not_configured');
   return new GoogleDirectoryProvider(async () => {
+    if (key) {
+      try {
+        return await getServiceAccountToken(key, fetchFn);
+      } catch (err) {
+        throw new DirectoryError((err as Error).message, 'provider');
+      }
+    }
     try {
       return await getAccessToken(env, db);
     } catch (err) {

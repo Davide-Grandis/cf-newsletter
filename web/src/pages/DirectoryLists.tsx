@@ -8,6 +8,7 @@ import { fmtDate } from '../utils/date';
 type Directory = {
   provider: string;
   configured: boolean;
+  auth: { mode: 'service_account'; account: string } | { mode: 'oauth' } | null;
   connection: { connected_by: string; status: 'active' | 'expired'; connected_at: string } | null;
   lists: string[];
   synced_at: string | null;
@@ -82,11 +83,16 @@ export default function DirectoryLists({ newsletterId, canEdit }: { newsletterId
         )}
         {d && !d.configured && (
           <div className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-900/30 dark:text-amber-300">
-            Google access is not configured. Set the GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_TOKEN_KEY secrets
-            on the admin, ingest and consumer Workers. Emails to this newsletter are refused until then.
+            Google access is not configured. Set the GOOGLE_SA_KEY secret (a service account with the Workspace
+            "Groups Reader" admin role) on the admin, ingest and consumer Workers. Emails to this newsletter are refused until then.
           </div>
         )}
-        {d?.configured && (
+        {d?.auth?.mode === 'service_account' && (
+          <div className="rounded border border-slate-200 p-2 text-xs dark:border-slate-800">
+            Reading groups as the service account <strong>{d.auth.account}</strong>.
+          </div>
+        )}
+        {d?.auth?.mode === 'oauth' && (
           <div className="flex flex-wrap items-center gap-2 rounded border border-slate-200 p-2 text-xs dark:border-slate-800">
             {d.connection?.status === 'active' ? (
               <span>Reading groups as <strong>{d.connection.connected_by}</strong> (connected {fmtDate(d.connection.connected_at)}).</span>
