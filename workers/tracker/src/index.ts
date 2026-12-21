@@ -86,6 +86,7 @@ export default {
       return new Response(obj.body, {
         headers: {
           'Content-Type': row.content_type,
+          'X-Content-Type-Options': 'nosniff',
           'Content-Disposition': `attachment; filename="${row.filename.replace(/"/g, '')}"`,
         },
       });

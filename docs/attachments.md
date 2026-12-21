@@ -82,7 +82,12 @@ Default: 3 MiB (3,145,728 bytes). Each file is checked independently.
 ### 2.3 Blocked extensions
 
 The file extension (last `.`-delimited segment, lowercased) is matched against
-`BLOCKED_EXTENSIONS`. Default blocked list: `exe, js, bat, cmd, scr, com, vbs, ps1`.
+`BLOCKED_EXTENSIONS`. Default blocked list:
+`exe, js, bat, cmd, scr, com, vbs, ps1, docm, dotm, xlsm, xlam, pptm`.
+
+The last five are the macro-enabled Office formats. They are blocked by extension,
+not only by MIME type, so a `.docm` cannot get through by being labelled
+`application/zip` (which is allowed). Plain `.docx` files cannot contain macros.
 
 ### 2.4 MIME type allow-list
 
@@ -92,7 +97,26 @@ The list supports glob patterns:
 - `image/*` — any image subtype.
 - `application/pdf` — exact match.
 
-Default: `image/*, application/pdf, text/plain, text/csv, application/zip`.
+Default: `image/*, application/pdf, text/plain, text/csv, application/zip,
+application/vnd.openxmlformats-officedocument.wordprocessingml.document`.
+
+The last entry is the registered (IANA / ECMA-376 / ISO/IEC 29500) type of
+**Word `.docx` documents**. Matching is exact, so other Office types (`.xlsx`,
+`.pptx`, legacy `.doc`) are still rejected unless an administrator adds them.
+A `.docx` that a sender's mail client labels `application/octet-stream` is
+rejected too; that type is deliberately not allowed.
+
+#### Office Open XML signature check
+
+A `.docx` (and `.xlsx` / `.pptx`, if allowed) is a ZIP container. For any
+attachment whose extension is `docx`, `xlsx` or `pptx`, or whose declared type
+starts with `application/vnd.openxmlformats-officedocument.`, ingest checks that
+the content begins with the ZIP signature `PK\x03\x04`. A file that only has the
+right name or type (for example an executable renamed to `.docx`) is rejected with
+`... is not a valid Office Open XML file`. This is a sanity check on the file
+type, not a malware scan: a genuine `.docx` can still contain external links or
+remote images, as a PDF can, which is why only allow-listed, authenticated authors
+can send campaigns.
 
 ### 2.5 Total size cap
 
@@ -195,7 +219,9 @@ When a subscriber clicks the link:
 2. Looks up the `attachments` row by `id` + `campaign_id`.
 3. Fetches the bytes from R2.
 4. Returns the file with the correct `Content-Type` and
-   `Content-Disposition: attachment; filename="…"`.
+   `Content-Disposition: attachment; filename="…"` and
+   `X-Content-Type-Options: nosniff`, so the browser downloads the file and never
+   guesses a different type than the stored one.
 5. Logs a `download` event (`type='download'`, `attachment_id`, `ip`, `ua`).
 
 ### 5.3 Inline images (both modes)
@@ -216,10 +242,15 @@ Settings resolve from the D1 `settings` table → built-in defaults in
 | `MAX_ATTACHMENT_BYTES` | `3145728` (3 MiB) | Per-file size cap. Files over this are rejected at ingest. |
 | `MAX_TOTAL_ATTACHMENT_BYTES` | `12582912` (12 MiB) | Sum of all attachments per campaign. |
 | `MAX_ATTACHMENT_COUNT` | `30` | Maximum number of attachments per campaign. |
-| `ALLOWED_MIME` | `image/*, application/pdf, text/plain, text/csv, application/zip` | Comma-separated allow-list; `*` and `type/*` wildcards are supported. |
-| `BLOCKED_EXTENSIONS` | `exe, js, bat, cmd, scr, com, vbs, ps1` | Comma-separated extension block-list (checked before MIME). |
+| `ALLOWED_MIME` | `image/*, application/pdf, text/plain, text/csv, application/zip, application/vnd.openxmlformats-officedocument.wordprocessingml.document` | Comma-separated allow-list; `*` and `type/*` wildcards are supported. |
+| `BLOCKED_EXTENSIONS` | `exe, js, bat, cmd, scr, com, vbs, ps1, docm, dotm, xlsm, xlam, pptm` | Comma-separated extension block-list (checked before MIME). |
 | `ATTACHMENT_LINK_THRESHOLD_BYTES` | `1048576` (1 MiB) | Total attachment size above which link mode is activated. |
 | `MAX_RAW_BYTES` | `5242880` (5 MiB) | Final estimated MIME size cap applied after all other checks. |
+
+Installations that saved their own `ALLOWED_MIME` or `BLOCKED_EXTENSIONS` value
+keep it (a saved value overrides the defaults). Migration `0019` appends the `.docx`
+type and the macro-enabled extensions to such values; installations on the defaults
+get the new defaults with the update and need no data change.
 
 ### Secrets
 

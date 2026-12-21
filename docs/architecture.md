@@ -108,7 +108,7 @@ wrangler r2 object put cf-newsletter-admin/header.png \
 - Parse with `postal-mime` → subject, html, text, `attachments[]`.
 - **Attachment handling**:
   - Validate count ≤ `MAX_ATTACHMENT_COUNT`, per-file ≤ `MAX_ATTACHMENT_BYTES`, total ≤ `MAX_TOTAL_ATTACHMENT_BYTES`.
-  - Enforce `ALLOWED_MIME`; reject `BLOCKED_EXTENSIONS` and dangerous magic bytes.
+  - Enforce `ALLOWED_MIME`; reject `BLOCKED_EXTENSIONS`; require the ZIP signature on Office Open XML files (`.docx`/`.xlsx`/`.pptx`).
   - Sanitize filenames; compute `sha256`; dedupe by hash.
   - Upload to R2 `campaigns/<id>/attachments/<sha256>` with metadata.
   - If total raw size > `ATTACHMENT_LINK_THRESHOLD_BYTES`, switch to **link mode**: rewrite HTML to signed download URLs served by Tracker Worker; do not attach.

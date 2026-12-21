@@ -106,5 +106,11 @@
     "file": "0018_ingest_rejections.sql",
     "description": "Remember campaign emails rejected at ingest so their author can be told why",
     "checkSql": "SELECT COUNT(*) AS present FROM sqlite_master WHERE type = 'table' AND name = 'ingest_rejections'"
+  },
+  {
+    "id": "0019_attachment_office_defaults",
+    "file": "0019_attachment_office_defaults.sql",
+    "description": "Allow .docx attachments and block macro-enabled Office files in saved attachment settings",
+    "checkSql": "SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM settings WHERE key = 'ALLOWED_MIME' AND TRIM(value) <> '' AND ',' || REPLACE(LOWER(value), ' ', '') || ',' NOT LIKE '%,application/vnd.openxmlformats-officedocument.wordprocessingml.document,%' AND ',' || REPLACE(LOWER(value), ' ', '') || ',' NOT LIKE '%,*,%' AND ',' || REPLACE(LOWER(value), ' ', '') || ',' NOT LIKE '%,*/*,%') AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'BLOCKED_EXTENSIONS' AND TRIM(value) <> '' AND ',' || REPLACE(LOWER(value), ' ', '') || ',' NOT LIKE '%,pptm,%') THEN 1 ELSE 0 END AS present"
   }
 ]

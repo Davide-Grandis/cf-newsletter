@@ -33,10 +33,28 @@ export function validateAttachments(items: AttachmentInput[], limits: Attachment
     if (!mimeAllowed(a.contentType, limits.allowedMime)) {
       throw new Error(`Disallowed MIME type: ${a.contentType}`);
     }
+    if (isOoxml(ext, a.contentType) && !hasZipSignature(a.bytes)) {
+      throw new Error(`${a.filename} is not a valid Office Open XML file`);
+    }
   }
   if (total > limits.maxTotalBytes) {
     throw new Error(`Total attachment size ${total}B exceeds ${limits.maxTotalBytes}B`);
   }
+}
+
+const OOXML_EXTENSIONS = new Set(['docx', 'xlsx', 'pptx']);
+const OOXML_MIME_PREFIX = 'application/vnd.openxmlformats-officedocument.';
+
+// Office Open XML files (.docx, .xlsx, .pptx) are ZIP containers, so a genuine
+// file starts with the local-file-header signature "PK\x03\x04". Checked by
+// extension and by declared type, so a renamed executable or a mislabelled
+// file is rejected.
+function isOoxml(ext: string, contentType: string): boolean {
+  return OOXML_EXTENSIONS.has(ext) || contentType.trim().toLowerCase().startsWith(OOXML_MIME_PREFIX);
+}
+
+function hasZipSignature(b: Uint8Array): boolean {
+  return b.byteLength >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
 }
 
 function mimeAllowed(ct: string, allowed: string[]): boolean {
