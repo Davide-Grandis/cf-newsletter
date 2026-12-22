@@ -283,7 +283,7 @@ export function ApprovalPanel({
         ) : null}
         <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
           <div className="text-left text-xs text-slate-500 dark:text-slate-400">
-            {tab === 'preview' ? 'Preview (remote images and scripts are not loaded)' : tab === 'text' ? 'The plain-text version of the campaign' : ''}
+            {tab === 'preview' ? 'Preview (remote images and scripts are not loaded)' : ''}
             {!canDecide && <div className="mt-1">Only admins with edit permission can decide.</div>}
           </div>
           <div className="flex items-center gap-3">
