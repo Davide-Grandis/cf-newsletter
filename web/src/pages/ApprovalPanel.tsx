@@ -112,6 +112,7 @@ const FLAG_LABELS: Record<string, string> = {
   'only-in-text': 'Only in the plain-text version',
   relative: 'Relative link (will not work)',
   'tracking-pixel': 'Tiny image (tracking pixel)',
+  'tracking-redirect': 'Click-tracking redirect (destination not verified)',
 };
 const SEVERITY_CLASS: Record<Severity, string> = {
   danger: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
@@ -120,7 +121,7 @@ const SEVERITY_CLASS: Record<Severity, string> = {
 };
 const FLAG_SEVERITY: Record<string, Severity> = {
   'dangerous-scheme': 'danger', credentials: 'danger', 'text-mismatch': 'danger', 'ip-address': 'danger', 'look-alike': 'danger',
-  'tracking-pixel': 'info',
+  'tracking-pixel': 'info', 'tracking-redirect': 'info',
 };
 
 function LinksTable({ review }: { review: ContentReview }) {

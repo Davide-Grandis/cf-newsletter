@@ -8,12 +8,12 @@ export type Severity = 'danger' | 'warn' | 'info';
 export type LinkFlag =
   | 'dangerous-scheme' | 'credentials' | 'text-mismatch' | 'ip-address' | 'look-alike'
   | 'insecure-http' | 'shortener' | 'hidden' | 'unusual-port' | 'only-in-text' | 'relative'
-  | 'tracking-pixel';
+  | 'tracking-pixel' | 'tracking-redirect';
 
 const SEVERITY: Record<LinkFlag, Severity> = {
   'dangerous-scheme': 'danger', credentials: 'danger', 'text-mismatch': 'danger', 'ip-address': 'danger', 'look-alike': 'danger',
   'insecure-http': 'warn', shortener: 'warn', hidden: 'warn', 'unusual-port': 'warn', 'only-in-text': 'warn', relative: 'warn',
-  'tracking-pixel': 'info',
+  'tracking-pixel': 'info', 'tracking-redirect': 'info',
 };
 
 export interface ReviewedLink {
@@ -120,11 +120,31 @@ function analyze(rawUrl: string, kind: ReviewedLink['kind'], text: string): Revi
   return { url: url.slice(0, 2000), kind, text: text.trim().slice(0, 160), scheme, domain, flags, severity: null };
 }
 
+// Click-tracking redirects used by newsletter platforms: the shown address is the
+// real article and the link goes through the platform's tracker. Matched on the
+// exact host (or a subdomain) and the redirect path, so look-alike hosts don't qualify.
+const TRACKING_REDIRECTS: Array<{ host: string; path: string }> = [
+  { host: 'link.sbstck.com', path: '/redirect/' },
+  { host: 'substack.com', path: '/redirect/' },
+  { host: 'list-manage.com', path: '/track/click' },
+];
+
+function isTrackingRedirect(link: ReviewedLink): boolean {
+  if (link.scheme !== 'https') return false;
+  try {
+    const path = new URL(link.url).pathname;
+    return TRACKING_REDIRECTS.some((r) => (link.domain === r.host || link.domain.endsWith(`.${r.host}`)) && path.startsWith(r.path));
+  } catch {
+    return false;
+  }
+}
+
 /** The visible text of a link names a different site than the link goes to. */
 function flagMismatch(link: ReviewedLink): void {
   if (link.kind !== 'link' || !link.domain || (link.scheme !== 'http' && link.scheme !== 'https')) return;
   const shown = /^(?:https?:\/\/)?(?:www\.)?([a-z0-9-]+(?:\.[a-z0-9-]+)+)(?:[\/:?#].*)?$/i.exec(link.text.trim());
-  if (shown && registrableDomain(shown[1]!) !== registrableDomain(link.domain) && !link.flags.includes('text-mismatch')) link.flags.push('text-mismatch');
+  if (!shown || registrableDomain(shown[1]!) === registrableDomain(link.domain) || link.flags.includes('text-mismatch') || link.flags.includes('tracking-redirect')) return;
+  link.flags.push(isTrackingRedirect(link) ? 'tracking-redirect' : 'text-mismatch');
 }
 
 function severityOf(flags: LinkFlag[]): Severity | null {
@@ -244,9 +264,12 @@ export function reviewContent(html: string | null, text: string | null): Content
   const textUrls = extractTextUrls(text ?? '');
   const inHtml = new Set(htmlLinks.filter((l) => l.kind !== 'image').map((l) => normalize(l.url)));
   const inText = new Set(textUrls.map(normalize));
+  // A URL the reader can see in the HTML (typically as the text of a link that goes
+  // elsewhere, e.g. through a tracker) is not hidden from the HTML version.
+  const shownInHtml = new Set(extractTextUrls(visibleText(html ?? '')).map(normalize));
   const textOnly: ReviewedLink[] = [];
   for (const url of new Set(textUrls)) {
-    if (inHtml.has(normalize(url)) || !(html ?? '').trim()) continue;
+    if (inHtml.has(normalize(url)) || shownInHtml.has(normalize(url)) || !(html ?? '').trim()) continue;
     const link = analyze(url, 'text', '');
     if (link) { link.flags.push('only-in-text'); link.severity = severityOf(link.flags); textOnly.push(link); }
   }

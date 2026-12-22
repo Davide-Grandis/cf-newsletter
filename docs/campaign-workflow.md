@@ -53,6 +53,21 @@ or per newsletter by an admin with edit permission (newsletter -> **Authors**),
 who can turn it on and off unless it is required globally. A newsletter needs at
 least one author to require approval.
 
+### Link review
+
+The **Links** tab lists every link in the campaign, with where it goes and why it may
+be suspicious. Nothing is fetched. Some details:
+
+- A link whose shown text names a different site than its destination is flagged
+  as dangerous, except for the click-tracking redirects of known newsletter
+  platforms (Substack `link.sbstck.com/redirect/` and `substack.com/redirect/`,
+  Mailchimp `*.list-manage.com/track/click`). Those get an informational
+  **Click-tracking redirect (destination not verified)** note instead. The match is
+  on the exact host over https and the redirect path, so look-alike hosts are still
+  flagged.
+- A URL in the plain-text part is reported as **Only in the plain-text version**
+  only when the HTML part neither links to it nor shows it as visible text.
+
 ## Updating existing installations
 
 This feature adds two bindings: the admin Worker gets the queue producer (to wake

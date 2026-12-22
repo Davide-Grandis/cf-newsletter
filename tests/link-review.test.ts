@@ -106,3 +106,29 @@ test('a huge list is capped but still counted', () => {
   assert.equal(r.links.length, 400);
   assert.equal(r.total, 1000);
 });
+
+const SUBSTACK = 'https://link.sbstck.com/redirect/24ebccc5-617d?j=abc';
+
+test('a platform click-tracking redirect is informational, not a text mismatch', () => {
+  const [l] = links(`<a href="${SUBSTACK}">https://www.redhotcyber.com/post/x/</a>`);
+  assert.deepEqual(l!.flags, ['tracking-redirect']);
+  assert.equal(l!.severity, 'info');
+  assert.equal(reviewContent(`<a href="${SUBSTACK}">https://www.redhotcyber.com/post/x/</a>`, null).counts.danger, 0);
+});
+
+test('look-alike hosts, other paths and http do not get the tracking-redirect exemption', () => {
+  for (const href of ['https://link.sbstck.com.evil.example/redirect/x', 'https://evilsbstck.com/redirect/x', 'https://link.sbstck.com/other/x', 'http://link.sbstck.com/redirect/x', 'https://notsubstack.com/redirect/x']) {
+    const [l] = links(`<a href="${href}">https://www.redhotcyber.com/post/x/</a>`);
+    assert.ok(l!.flags.includes('text-mismatch'), href);
+    assert.ok(!l!.flags.includes('tracking-redirect'), href);
+  }
+});
+
+test('a plain-text URL shown as the text of an HTML link is not reported as plain-text only', () => {
+  const shown = 'https://www.redhotcyber.com/post/x/';
+  const r = reviewContent(`<p>Fonti</p><a href="${SUBSTACK}">${shown}</a>`, `Fonti\n${shown}\n<${SUBSTACK}>`);
+  assert.equal(r.text.onlyInText, 0);
+  assert.equal(r.links.length, 1);
+  assert.equal(r.links[0]!.text, shown);
+  assert.equal(reviewContent('<p>Hi</p>', `Hi ${shown}`).text.onlyInText, 1, 'A URL absent from the HTML is still reported');
+});
