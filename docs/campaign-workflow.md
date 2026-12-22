@@ -65,6 +65,10 @@ be suspicious. Nothing is fetched. Some details:
   **Click-tracking redirect (destination not verified)** note instead. The match is
   on the exact host over https and the redirect path, so look-alike hosts are still
   flagged.
+- `{{unsubscribe_url}}`, also as mail clients mangle it (`http://{{unsubscribe_url}}`),
+  is the placeholder the system replaces with the real https unsubscribe link when
+  sending. It is listed as **Unsubscribe link (added by the system)**, with no
+  insecure-http warning.
 - **Show N image sources** adds the addresses the email loads pictures from (the
   `src` of each `<img>`), not the pictures themselves; they are hidden by default
   because most newsletters have many logos and icons. A remote image tells its

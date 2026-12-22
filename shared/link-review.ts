@@ -8,12 +8,12 @@ export type Severity = 'danger' | 'warn' | 'info';
 export type LinkFlag =
   | 'dangerous-scheme' | 'credentials' | 'text-mismatch' | 'ip-address' | 'look-alike'
   | 'insecure-http' | 'shortener' | 'hidden' | 'unusual-port' | 'only-in-text' | 'relative'
-  | 'tracking-pixel' | 'tracking-redirect';
+  | 'tracking-pixel' | 'tracking-redirect' | 'unsubscribe';
 
 const SEVERITY: Record<LinkFlag, Severity> = {
   'dangerous-scheme': 'danger', credentials: 'danger', 'text-mismatch': 'danger', 'ip-address': 'danger', 'look-alike': 'danger',
   'insecure-http': 'warn', shortener: 'warn', hidden: 'warn', 'unusual-port': 'warn', 'only-in-text': 'warn', relative: 'warn',
-  'tracking-pixel': 'info', 'tracking-redirect': 'info',
+  'tracking-pixel': 'info', 'tracking-redirect': 'info', unsubscribe: 'info',
 };
 
 export interface ReviewedLink {
@@ -85,9 +85,15 @@ export function registrableDomain(host: string): string {
   return (last.length === 2 && SECOND_LEVEL.has(second) ? labels.slice(-3) : labels.slice(-2)).join('.');
 }
 
+// The unsubscribe placeholder, as typed or as mail clients' link dialogs mangle it
+// (prefixed with http(s):// and/or with percent-encoded braces). The system replaces
+// it with the real https unsubscribe link when the campaign is sent.
+const UNSUBSCRIBE_PLACEHOLDER = /^(?:https?:\/\/)?(?:\{\{|%7B%7B)\s*unsubscribe_url\s*(?:\}\}|%7D%7D)$/i;
+
 function analyze(rawUrl: string, kind: ReviewedLink['kind'], text: string): ReviewedLink | null {
   const url = rawUrl.trim();
   if (!url || url.startsWith('#') || /^cid:/i.test(url) || /^data:image\//i.test(url)) return null;
+  if (UNSUBSCRIBE_PLACEHOLDER.test(url)) return { url: '{{unsubscribe_url}}', kind, text: text.trim().slice(0, 160), scheme: '', domain: '', flags: ['unsubscribe'], severity: null };
   const flags: LinkFlag[] = [];
   let scheme = '';
   let domain = '';
@@ -243,6 +249,7 @@ export function extractTextUrls(text: string): string[] {
 }
 
 function normalize(url: string): string {
+  if (UNSUBSCRIBE_PLACEHOLDER.test(url.trim())) return '{{unsubscribe_url}}';
   try {
     const u = new URL(url);
     return `${u.protocol}//${u.host.toLowerCase()}${u.pathname.replace(/\/+$/, '')}${u.search}`;
@@ -271,7 +278,7 @@ export function reviewContent(html: string | null, text: string | null): Content
   for (const url of new Set(textUrls)) {
     if (inHtml.has(normalize(url)) || shownInHtml.has(normalize(url)) || !(html ?? '').trim()) continue;
     const link = analyze(url, 'text', '');
-    if (link) { link.flags.push('only-in-text'); link.severity = severityOf(link.flags); textOnly.push(link); }
+    if (link && !link.flags.includes('unsubscribe')) { link.flags.push('only-in-text'); link.severity = severityOf(link.flags); textOnly.push(link); }
   }
   // Without HTML the text part is the message: its links are ordinary.
   const plainOnly = !(html ?? '').trim();

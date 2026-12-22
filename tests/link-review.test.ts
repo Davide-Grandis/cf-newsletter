@@ -132,3 +132,18 @@ test('a plain-text URL shown as the text of an HTML link is not reported as plai
   assert.equal(r.links[0]!.text, shown);
   assert.equal(reviewContent('<p>Hi</p>', `Hi ${shown}`).text.onlyInText, 1, 'A URL absent from the HTML is still reported');
 });
+
+test('the unsubscribe placeholder is an ordinary system link in any of its mangled forms', () => {
+  for (const href of ['{{unsubscribe_url}}', 'http://{{unsubscribe_url}}', 'https://{{ unsubscribe_url }}', 'http://%7B%7Bunsubscribe_url%7D%7D']) {
+    const [l] = links(`<a href="${href}">qui</a>`);
+    assert.deepEqual(l!.flags, ['unsubscribe'], href);
+    assert.equal(l!.url, '{{unsubscribe_url}}');
+    assert.equal(l!.domain, '');
+    assert.equal(l!.severity, 'info');
+  }
+  const r = reviewContent('<a href="http://{{unsubscribe_url}}">qui</a>', 'qui http://{{unsubscribe_url}}');
+  assert.deepEqual(r.counts, { danger: 0, warn: 0, info: 1 });
+  assert.equal(r.text.onlyInText, 0);
+  assert.equal(r.domains.length, 0);
+  assert.ok(links('<a href="http://unsubscribe_url.evil.example/">x</a>')[0]!.flags.includes('insecure-http'), 'Look-alikes are still analysed');
+});

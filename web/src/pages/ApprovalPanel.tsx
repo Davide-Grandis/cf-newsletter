@@ -114,6 +114,7 @@ const FLAG_LABELS: Record<string, string> = {
   relative: 'Relative link (will not work)',
   'tracking-pixel': 'Tiny image (tracking pixel)',
   'tracking-redirect': 'Click-tracking redirect (destination not verified)',
+  unsubscribe: 'Unsubscribe link (added by the system)',
 };
 const SEVERITY_CLASS: Record<Severity, string> = {
   danger: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300',
@@ -122,7 +123,7 @@ const SEVERITY_CLASS: Record<Severity, string> = {
 };
 const FLAG_SEVERITY: Record<string, Severity> = {
   'dangerous-scheme': 'danger', credentials: 'danger', 'text-mismatch': 'danger', 'ip-address': 'danger', 'look-alike': 'danger',
-  'tracking-pixel': 'info', 'tracking-redirect': 'info',
+  'tracking-pixel': 'info', 'tracking-redirect': 'info', unsubscribe: 'info',
 };
 
 function LinksTable({ review }: { review: ContentReview }) {
@@ -282,7 +283,7 @@ export function ApprovalPanel({
         ) : null}
         <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
           <div className="text-left text-xs text-slate-500 dark:text-slate-400">
-            {tab === 'preview' ? 'Preview (remote images and scripts are not loaded)' : tab === 'text' ? 'The plain-text version of the campaign' : 'Every link in the campaign'}
+            {tab === 'preview' ? 'Preview (remote images and scripts are not loaded)' : tab === 'text' ? 'The plain-text version of the campaign' : ''}
             {!canDecide && <div className="mt-1">Only admins with edit permission can decide.</div>}
           </div>
           <div className="flex items-center gap-3">
