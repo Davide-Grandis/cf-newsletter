@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { canEditNewsletter, useIdentity } from '../auth';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { Tooltip } from '../components/Tooltip';
 import { fmtDate } from '../utils/date';
 
 export interface PendingApprovals {
@@ -172,9 +173,11 @@ function LinksTable({ review }: { review: ContentReview }) {
       </div>
       <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
         {images.length > 0 && (
-          <button type="button" onClick={() => setShowImages((v) => !v)} className="underline underline-offset-2">
-            {showImages ? 'Hide' : 'Show'} {images.length} image{images.length === 1 ? '' : 's'}
-          </button>
+          <Tooltip text="Addresses the email loads pictures from (not the pictures themselves). A remote image tells its server that the email was opened.">
+            <button type="button" onClick={() => setShowImages((v) => !v)} className="underline underline-offset-2">
+              {showImages ? 'Hide' : 'Show'} {images.length} image source{images.length === 1 ? '' : 's'}
+            </button>
+          </Tooltip>
         )}
         {review.total > review.links.length && <span>Showing the first {review.links.length} of {review.total}.</span>}
         <span>Checked without opening any link. A link can still lead somewhere else than it appears.</span>

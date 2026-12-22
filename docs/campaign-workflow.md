@@ -65,6 +65,10 @@ be suspicious. Nothing is fetched. Some details:
   **Click-tracking redirect (destination not verified)** note instead. The match is
   on the exact host over https and the redirect path, so look-alike hosts are still
   flagged.
+- **Show N image sources** adds the addresses the email loads pictures from (the
+  `src` of each `<img>`), not the pictures themselves; they are hidden by default
+  because most newsletters have many logos and icons. A remote image tells its
+  server that the email was opened, and tiny or hidden images are flagged.
 - A URL in the plain-text part is reported as **Only in the plain-text version**
   only when the HTML part neither links to it nor shows it as visible text.
 
