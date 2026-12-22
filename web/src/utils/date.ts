@@ -20,3 +20,13 @@ export function fmtDate(s: string | null | undefined): string {
   const mi = String(d.getMinutes()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
 }
+
+/**
+ * Formats a SQLite datetime string (UTC) as "YYYY-MM-DD HH:MM" in UTC, without a
+ * timezone label. Used only where the value must match an export (the logs table).
+ */
+export function fmtDateUtc(s: string | null | undefined): string {
+  if (!s) return '';
+  const d = toDate(s);
+  return d ? d.toISOString().slice(0, 16).replace('T', ' ') : '';
+}

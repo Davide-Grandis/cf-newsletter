@@ -2,7 +2,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Fragment, useEffect, useState, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fetchApi, LogRow, Page } from '../api';
-import { fmtDate } from '../utils/date';
+import { fmtDateUtc } from '../utils/date';
 import { Tooltip } from '../components/Tooltip';
 import { RefreshIcon } from './Dashboard';
 import { PAGE_SIZE, Pagination } from '../components/Pagination';
@@ -170,7 +170,7 @@ export default function Logs() {
             <table className="w-full text-sm table-fixed">
               <thead className="border-b border-slate-200 text-slate-600 dark:border-slate-800 dark:text-slate-300">
                 <tr>
-                  <Th label="Date/time" tip="Date and time of the log entry" className="whitespace-nowrap w-36" />
+                  <Th label="Date/time (UTC)" tip="Date and time of the log entry in UTC, as in the exported CSV" className="whitespace-nowrap w-36" />
                   <Th label="Level" tip="Severity: debug, info, warn or error" className="w-16" />
                   <Th label="Newsletter" tip="Newsletter this entry is associated with. Drag the right edge to resize." width={colW.newsletter} onResize={(w) => setColW((c) => ({ ...c, newsletter: w }))} />
                   <Th label="Campaign" tip="Campaign this entry is associated with. Drag the right edge to resize." width={colW.campaign} onResize={(w) => setColW((c) => ({ ...c, campaign: w }))} />
@@ -197,7 +197,7 @@ export default function Logs() {
                         onClick={hasDetail ? () => toggleExpand(key) : undefined}
                       >
                         <td className="px-3 py-1 whitespace-nowrap overflow-hidden text-slate-500 dark:text-slate-400">
-                          {fmtDate(r.ts)}
+                          {fmtDateUtc(r.ts)}
                         </td>
                         <td className="px-3 py-1"><LevelBadge level={r.level} /></td>
                         <td className="px-3 py-1 break-words text-slate-600 dark:text-slate-300">{r.newsletter_name ?? '—'}</td>
