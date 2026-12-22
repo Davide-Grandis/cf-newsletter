@@ -232,9 +232,9 @@ export function ApprovalPanel({
           <span aria-hidden>⚠</span>
           {attention > 0 && (
             <button type="button" onClick={() => setTab('links')} className="underline underline-offset-2">
-              {review.counts.danger > 0 ? `${review.counts.danger} link${review.counts.danger === 1 ? '' : 's'} look suspicious` : ''}
+              {review.counts.danger > 0 ? `${review.counts.danger} link${review.counts.danger === 1 ? ' looks' : 's look'} suspicious` : ''}
               {review.counts.danger > 0 && review.counts.warn > 0 ? ', ' : ''}
-              {review.counts.warn > 0 ? `${review.counts.warn} need${review.counts.warn === 1 ? 's' : ''} a look` : ''}
+              {review.counts.warn > 0 ? `${review.counts.warn}${review.counts.danger > 0 ? '' : ` link${review.counts.warn === 1 ? '' : 's'}`} need${review.counts.warn === 1 ? 's' : ''} a look` : ''}
             </button>
           )}
           {textDiffers && (
