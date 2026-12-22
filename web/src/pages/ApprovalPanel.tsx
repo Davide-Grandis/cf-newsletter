@@ -155,7 +155,7 @@ function LinksTable({ review }: { review: ContentReview }) {
                 </td>
                 <td className="break-all p-2" title={l.url}>
                   <span className="font-medium text-slate-900 dark:text-slate-100">{l.domain || '—'}</span>
-                  <span className="text-xs text-slate-500 dark:text-slate-400"> {l.url.replace(/^[a-z]+:\/\/[^/?#]*/i, '').slice(0, 80)}</span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400"> {l.url.replace(/^[a-z]+:\/\/[^/?#]*/i, '')}</span>
                 </td>
                 <td className="p-2">
                   <div className="flex flex-wrap gap-1">
